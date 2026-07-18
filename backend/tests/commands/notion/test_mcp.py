@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from app.commands.notion_mcp import (
+from app.commands.notion.mcp import (
     DEFAULT_NOTION_MCP_SERVER_URL,
     DEFAULT_NOTION_MCP_TOKEN_URL,
     NotionMcpConfigError,
@@ -56,7 +56,7 @@ class NotionMcpTest(unittest.TestCase):
         },
         clear=True,
     )
-    @patch("app.commands.notion_mcp.requests.post")
+    @patch("app.commands.notion.mcp.requests.post")
     def test_run_notion_mcp_task_posts_openai_mcp_payload(self, mock_post):
         mock_response = Mock()
         mock_response.ok = True
@@ -97,7 +97,7 @@ class NotionMcpTest(unittest.TestCase):
         self.assertIn("search", notion_tool["allowed_tools"])
         self.assertIn("notion-update-page", notion_tool["allowed_tools"])
 
-    @patch("app.commands.notion_mcp.requests.post")
+    @patch("app.commands.notion.mcp.requests.post")
     def test_expired_saved_token_refreshes_before_openai_call(self, mock_post):
         with tempfile.TemporaryDirectory() as tempdir:
             token_path = Path(tempdir) / "notion-mcp-token.json"

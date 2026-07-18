@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 import requests
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
 load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
@@ -263,7 +263,7 @@ def _notion_mcp_token() -> str:
         return token
     raise NotionMcpConfigError(
         "Notion MCP is not connected. Run "
-        "`uv run python scripts/notion_mcp_auth.py`, or set "
+        "`uv run python scripts/notion/mcp_auth.py`, or set "
         "NOTION_MCP_ACCESS_TOKEN/NOTION_MCP_AUTHORIZATION."
     )
 
@@ -316,7 +316,7 @@ def _load_token_file() -> dict[str, Any]:
     except FileNotFoundError as exc:
         raise NotionMcpConfigError(
             "Notion MCP is not connected. Run "
-            "`uv run python scripts/notion_mcp_auth.py`."
+            "`uv run python scripts/notion/mcp_auth.py`."
         ) from exc
     except json.JSONDecodeError as exc:
         raise NotionMcpConfigError(
@@ -381,12 +381,12 @@ def _refresh_access_token(token_data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(refresh_token, str) or not refresh_token.strip():
         raise NotionMcpConfigError(
             "Notion MCP token is expired and has no refresh_token. Run "
-            "`uv run python scripts/notion_mcp_auth.py` again."
+            "`uv run python scripts/notion/mcp_auth.py` again."
         )
     if not isinstance(client_id, str) or not client_id.strip():
         raise NotionMcpConfigError(
             "Notion MCP token is expired and has no client_id. Run "
-            "`uv run python scripts/notion_mcp_auth.py` again."
+            "`uv run python scripts/notion/mcp_auth.py` again."
         )
     if not isinstance(token_endpoint, str) or not token_endpoint.strip():
         raise NotionMcpConfigError("Notion MCP token endpoint is missing")
@@ -414,12 +414,12 @@ def _refresh_access_token(token_data: dict[str, Any]) -> dict[str, Any]:
         if error == "invalid_grant":
             raise NotionMcpConfigError(
                 "Notion MCP refresh token expired or was revoked. Run "
-                "`uv run python scripts/notion_mcp_auth.py` again."
+                "`uv run python scripts/notion/mcp_auth.py` again."
             )
         if error == "invalid_client":
             raise NotionMcpConfigError(
                 "Notion MCP client registration is no longer valid. Run "
-                "`uv run python scripts/notion_mcp_auth.py` again."
+                "`uv run python scripts/notion/mcp_auth.py` again."
             )
         raise NotionMcpApiError(
             f"Notion MCP token refresh failed with {response.status_code}: "

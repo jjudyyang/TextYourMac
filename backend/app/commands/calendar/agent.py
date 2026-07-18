@@ -132,6 +132,13 @@ def _parse_time_text(user_text: str) -> str | None:
     return f"{hour:02d}:{minute:02d}"
 
 
+def _parse_24_hour_time(text: str) -> str | None:
+    match = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", text)
+    if not match:
+        return None
+    return f"{int(match.group(1)):02d}:{match.group(2)}"
+
+
 def _parse_duration_minutes(user_text: str) -> int:
     match = re.search(r"\bfor\s+(\d+)\s*(minute|minutes|min|mins)\b", user_text, re.I)
     if match:
@@ -169,9 +176,60 @@ def _infer_create_title(user_text: str) -> str | None:
     return None
 
 
+def _labeled_value(user_text: str, label: str) -> str | None:
+    pattern = rf"^\s*{re.escape(label)}:\s*(.+?)\s*$"
+    match = re.search(pattern, user_text, re.I | re.M)
+    if not match:
+        return None
+
+    value = match.group(1).strip()
+    if not value or value.lower() in {"unknown", "null", "none"}:
+        return None
+    return value
+
+
+def _parse_labeled_duration(user_text: str) -> int | None:
+    raw = _labeled_value(user_text, "Duration minutes")
+    if raw is None:
+        return None
+    try:
+        duration = int(raw)
+    except ValueError:
+        return None
+    return duration if duration > 0 else None
+
+
+def _parse_extracted_event_context(user_text: str) -> dict[str, Any] | None:
+    if "Extracted event fields:" not in user_text:
+        return None
+
+    raw_date = _labeled_value(user_text, "Date")
+    parsed_date = None
+    if raw_date and re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date):
+        parsed_date = raw_date
+
+    raw_time = _labeled_value(user_text, "Start time")
+    parsed_time = None
+    if raw_time:
+        parsed_time = _parse_24_hour_time(raw_time) or _parse_time_text(raw_time)
+
+    event_fields = {
+        "title": _labeled_value(user_text, "Title"),
+        "date": parsed_date,
+        "start_time": parsed_time,
+        "duration_minutes": _parse_labeled_duration(user_text) or 30,
+        "location": _labeled_value(user_text, "Location"),
+        "reason": "User asked to create a calendar event from attached content.",
+    }
+
+    if any(event_fields.get(field) for field in ["title", "date", "start_time"]):
+        return event_fields
+    return None
+
+
 def _looks_like_create_request(normalized: str) -> bool:
     create_words = ["create", "schedule", "add", "book", "put"]
-    event_words = ["meeting", "event", "call", "appointment"]
+    event_words = ["meeting", "event", "call", "appointment", "calendar"]
     return any(word in normalized for word in create_words) and any(
         word in normalized for word in event_words
     )
@@ -186,6 +244,12 @@ def _parse_common_calendar_action(
     wants_count = any(word in normalized for word in ["how many", "count"])
 
     if _looks_like_create_request(normalized):
+        extracted_event = _parse_extracted_event_context(user_text)
+        if extracted_event is not None:
+            action = _empty_action_payload("create_event_draft")
+            action.update(extracted_event)
+            return action
+
         action = _empty_action_payload("create_event_draft")
         action.update(
             {
@@ -265,6 +329,9 @@ Rules:
 - For range actions, set start_date inclusive, end_date exclusive, and period_label.
 - For create_event_draft, extract title, date, start_time, duration_minutes,
   location, and attendees. Use 30 minutes if no duration is supplied.
+- The user text may include labeled attachment context from the media
+  understanding layer. Treat those labeled extracted fields as user-provided
+  context.
 - Use null for unknown scalar fields and [] for attendees.
 - Do not choose update or delete actions yet. Use unsupported for update/delete.
 - Do not actually create, edit, delete, invite, RSVP, or schedule calendar events.

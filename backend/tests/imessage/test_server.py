@@ -88,6 +88,27 @@ class IMessageServerTest(unittest.TestCase):
 
         client.deliver_message.assert_called_once()
 
+    def test_handler_processes_attachment_only_message(self):
+        client = Mock()
+        handler = _make_message_handler(_bridge_config(), client)
+
+        handler(
+            _message(
+                text="",
+                attachments=[
+                    {
+                        "path": "/tmp/poster.jpg",
+                        "mime_type": "image/jpeg",
+                    }
+                ],
+            )
+        )
+
+        client.deliver_message.assert_called_once()
+        payload = client.deliver_message.call_args.args[0]
+        self.assertEqual(payload["text"], "")
+        self.assertEqual(payload["attachments"][0]["path"], "/tmp/poster.jpg")
+
 
 def _bridge_config() -> BridgeConfig:
     return BridgeConfig(
@@ -101,7 +122,11 @@ def _bridge_config() -> BridgeConfig:
     )
 
 
-def _message(text: str, is_from_me: bool = False) -> IncomingMessage:
+def _message(
+    text: str,
+    is_from_me: bool = False,
+    attachments: list[dict] | None = None,
+) -> IncomingMessage:
     return IncomingMessage(
         rowid=123,
         text=text,
@@ -111,6 +136,7 @@ def _message(text: str, is_from_me: bool = False) -> IncomingMessage:
         conversation="judy",
         is_group=False,
         is_from_me=is_from_me,
+        attachments=attachments or [],
     )
 
 
