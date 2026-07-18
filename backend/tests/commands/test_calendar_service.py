@@ -7,9 +7,16 @@ from app.commands.calendar.service import (
     answer_calendar_query,
 )
 from app.commands.calendar.agent import _parse_common_calendar_action
+from app.commands.calendar.session import clear_all_calendar_sessions
 
 
 class CalendarServiceTest(unittest.TestCase):
+    def setUp(self):
+        clear_all_calendar_sessions()
+
+    def tearDown(self):
+        clear_all_calendar_sessions()
+
     @patch("app.commands.calendar.service.parse_calendar_action")
     @patch("app.commands.calendar.service.get_next_event")
     def test_next_event_query(self, mock_get_next_event, mock_parse_action):
@@ -127,6 +134,66 @@ class CalendarServiceTest(unittest.TestCase):
         self.assertEqual(action["start_date"], "2026-07-01")
         self.assertEqual(action["end_date"], "2026-08-01")
         self.assertEqual(action["period_label"], "July 2026")
+
+    def test_create_meeting_with_missing_time_asks_followup(self):
+        result = answer_calendar_query(
+            "Create a meeting with Alex tomorrow",
+            sender_id="demo-user",
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["intent"], "calendar_create_event_pending")
+        self.assertIn("What time", result["answer"])
+        self.assertEqual(result["data"]["missing_fields"], ["start_time"])
+
+    def test_create_meeting_followup_time_asks_for_confirmation(self):
+        answer_calendar_query(
+            "Create a meeting with Alex tomorrow",
+            sender_id="demo-user",
+        )
+
+        result = answer_calendar_query("3pm", sender_id="demo-user")
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["intent"], "calendar_create_event_confirmation")
+        self.assertIn("Reply yes", result["answer"])
+        self.assertTrue(result["data"]["awaiting_confirmation"])
+
+    @patch("app.commands.calendar.service.create_event")
+    def test_create_meeting_confirmation_creates_event(self, mock_create_event):
+        mock_create_event.return_value = {
+            "id": "event-123",
+            "title": "Demo Prep",
+            "start": "3:00 PM",
+            "end": "3:30 PM",
+            "all_day": False,
+            "html_link": "https://calendar.example/event-123",
+        }
+        first = answer_calendar_query(
+            "Create a meeting called Demo Prep tomorrow at 3pm",
+            sender_id="demo-user",
+        )
+
+        result = answer_calendar_query("yes", sender_id="demo-user")
+
+        self.assertEqual(first["intent"], "calendar_create_event_confirmation")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["intent"], "calendar_create_event")
+        self.assertIn("Created Demo Prep", result["answer"])
+        mock_create_event.assert_called_once()
+
+    @patch("app.commands.calendar.service.create_event")
+    def test_create_meeting_no_cancels_without_write(self, mock_create_event):
+        answer_calendar_query(
+            "Create a meeting called Demo Prep tomorrow at 3pm",
+            sender_id="demo-user",
+        )
+
+        result = answer_calendar_query("no", sender_id="demo-user")
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["intent"], "calendar_create_event_cancelled")
+        mock_create_event.assert_not_called()
 
     @patch("app.commands.calendar.service.parse_calendar_action")
     def test_unsupported_calendar_query(self, mock_parse_action):

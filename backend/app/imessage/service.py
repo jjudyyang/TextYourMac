@@ -72,6 +72,7 @@ def process_incoming_imessage(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     record_requester_phone(payload.get("phone_number"))
     query_text, content = _query_from_imessage_text(text)
+    sender_id = _sender_id(payload)
 
     logger.info(
         "[TRACE %s] -> /api/query from iMessage rowid=%s query=%r",
@@ -80,7 +81,7 @@ def process_incoming_imessage(payload: Dict[str, Any]) -> Dict[str, Any]:
         text_preview(query_text),
     )
     try:
-        result = handle_query(query_text, content=content)
+        result = handle_query(query_text, content=content, sender_id=sender_id)
     except UnsupportedQuery as exc:
         result = {
             "ok": False,
@@ -126,6 +127,14 @@ def _query_from_imessage_text(text: str) -> tuple[str, Optional[str]]:
         content = text[len("notion:") :].strip()
         return "Create a Notion page from this supplied content.", content
     return text, None
+
+
+def _sender_id(payload: Dict[str, Any]) -> str:
+    for key in ("phone_number", "contact_label", "source", "conversation"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return "imessage-default"
 
 
 def _reply_mode() -> str:

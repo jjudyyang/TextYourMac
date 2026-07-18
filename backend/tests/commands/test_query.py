@@ -106,6 +106,59 @@ class QueryRouteTest(unittest.TestCase):
         self.assertEqual(payload["intent"], "create_notion_page")
         mock_create_page.assert_called_once_with("Build the small loop first.")
 
+    @patch("app.commands.service.answer_notion_mcp_query")
+    @patch("app.commands.service.notion_mcp_configured")
+    def test_fuzzy_notion_query_uses_mcp(
+        self,
+        mock_notion_mcp_configured,
+        mock_answer_notion_mcp_query,
+    ):
+        mock_notion_mcp_configured.return_value = True
+        mock_answer_notion_mcp_query.return_value = {
+            "ok": True,
+            "intent": "notion_update_page",
+            "answer": "Updated Backend Notes.",
+            "data": {
+                "page_url": "https://notion.so/backend-notes",
+            },
+        }
+
+        response = self.post_query(
+            {
+                "text": "Add this to my backend notes in Notion.",
+                "content": "The MCP path should search first.",
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["intent"], "notion_update_page")
+        mock_answer_notion_mcp_query.assert_called_once_with(
+            "Add this to my backend notes in Notion.",
+            content="The MCP path should search first.",
+        )
+
+    @patch("app.commands.service.notion_mcp_configured")
+    def test_fuzzy_notion_query_requires_mcp_config(
+        self,
+        mock_notion_mcp_configured,
+    ):
+        mock_notion_mcp_configured.return_value = False
+
+        response = self.post_query(
+            {
+                "text": "Add this to my backend notes in Notion.",
+                "content": "This should not use the direct API fallback.",
+            }
+        )
+
+        self.assertEqual(response.status_code, 400)
+        payload = response.get_json()
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["intent"], "notion_mcp")
+        self.assertEqual(payload["error"], "notion_mcp_config_required")
+
     def test_create_notion_page_requires_content(self):
         response = self.post_query(
             {"text": "Create a Notion page from this supplied content."}

@@ -35,3 +35,32 @@ uv run main.py
 uv run imessage_bridge.py
 uv run call.py
 ```
+
+## Notion MCP
+
+TextYourMac supports two Notion paths:
+
+- Explicit page creation through the direct Notion API, using `NOTION_TOKEN` and
+  `NOTION_PARENT_PAGE_ID`.
+- Fuzzy Notion tasks through OpenAI's remote MCP tool support, using Notion's
+  hosted MCP server at `https://mcp.notion.com/mcp`.
+
+For fuzzy prompts such as "add this to my backend notes in Notion", configure:
+
+```bash
+OPENAI_API_KEY=...
+NOTION_MCP_ACCESS_TOKEN=...
+```
+
+Optional settings:
+
+```bash
+OPENAI_NOTION_MODEL=gpt-5-mini
+NOTION_MCP_SERVER_URL=https://mcp.notion.com/mcp
+NOTION_MCP_REQUIRE_APPROVAL=never
+NOTION_MCP_ALLOWED_TOOLS=search,fetch,notion-create-pages,notion-update-page,notion-get-async-task
+```
+
+The MCP path intentionally exposes only search, fetch, page creation, page
+update, and async-task polling. It does not expose delete, move, duplicate,
+database, view, comment, or user-management tools.

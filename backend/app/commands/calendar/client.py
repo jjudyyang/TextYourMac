@@ -13,7 +13,11 @@ GOOGLE_EVENTS_URL = (
     "https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events"
 )
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
-CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
+CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
+WRITE_CALENDAR_SCOPES = {
+    "https://www.googleapis.com/auth/calendar",
+    "https://www.googleapis.com/auth/calendar.events",
+}
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_TOKEN_PATH = PROJECT_ROOT / "google-calendar-token.json"
 
@@ -135,6 +139,23 @@ def _access_token() -> str:
     return token.strip()
 
 
+def _ensure_write_scope() -> None:
+    env_token = os.getenv("GOOGLE_CALENDAR_ACCESS_TOKEN")
+    if env_token and env_token.strip():
+        return
+
+    token_data = _load_token_file()
+    scopes = token_data.get("scopes") or []
+    if not isinstance(scopes, list):
+        scopes = []
+
+    if not any(scope in WRITE_CALENDAR_SCOPES for scope in scopes):
+        raise CalendarConfigError(
+            "Google Calendar write access is not connected. "
+            "Run `uv run python scripts/google_calendar_auth.py` again."
+        )
+
+
 def _rfc3339(value: datetime) -> str:
     return value.isoformat()
 
@@ -163,6 +184,7 @@ def _normalize_event(event: dict[str, Any]) -> dict[str, Any]:
     start, all_day = _format_time(event.get("start", {}))
     end, _ = _format_time(event.get("end", {}))
     return {
+        "id": event.get("id"),
         "title": event.get("summary") or "Untitled event",
         "start": start,
         "end": end,
@@ -226,6 +248,48 @@ def get_events_between_dates(
         "end_date": end_date.isoformat(),
         "events": events,
     }
+
+
+def create_event(
+    *,
+    title: str,
+    start: datetime,
+    end: datetime,
+    location: str | None = None,
+    description: str | None = None,
+) -> dict[str, Any]:
+    _ensure_write_scope()
+
+    timezone_name = str(calendar_timezone())
+    event_body: dict[str, Any] = {
+        "summary": title,
+        "start": {
+            "dateTime": start.isoformat(),
+            "timeZone": timezone_name,
+        },
+        "end": {
+            "dateTime": end.isoformat(),
+            "timeZone": timezone_name,
+        },
+    }
+    if location:
+        event_body["location"] = location
+    if description:
+        event_body["description"] = description
+
+    response = requests.post(
+        GOOGLE_EVENTS_URL.format(calendar_id=quote(_calendar_id(), safe="")),
+        headers={"Authorization": f"Bearer {_access_token()}"},
+        params={"sendUpdates": "none"},
+        json=event_body,
+        timeout=30,
+    )
+    if not response.ok:
+        raise CalendarApiError(
+            f"Google Calendar API returned {response.status_code}: {response.text}"
+        )
+
+    return _normalize_event(response.json())
 
 
 def get_next_event() -> dict[str, Any]:

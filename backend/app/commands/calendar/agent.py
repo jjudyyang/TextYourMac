@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from typing import Any
 
@@ -19,6 +20,7 @@ CALENDAR_ACTION_SCHEMA: dict[str, Any] = {
                 "count_events_on_date",
                 "events_between",
                 "count_events_between",
+                "create_event_draft",
                 "unsupported",
             ],
         },
@@ -38,11 +40,44 @@ CALENDAR_ACTION_SCHEMA: dict[str, Any] = {
             "type": ["string", "null"],
             "description": "Human label for range actions, like July 2026.",
         },
+        "title": {
+            "type": ["string", "null"],
+            "description": "Event title for create-event drafts, otherwise null.",
+        },
+        "start_time": {
+            "type": ["string", "null"],
+            "description": "24-hour HH:MM start time for create-event drafts.",
+        },
+        "duration_minutes": {
+            "type": ["integer", "null"],
+            "description": "Event duration in minutes. Use 30 if unspecified.",
+        },
+        "location": {
+            "type": ["string", "null"],
+            "description": "Event location if supplied, otherwise null.",
+        },
+        "attendees": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Attendee names or emails mentioned by the user.",
+        },
         "reason": {
             "type": "string",
         },
     },
-    "required": ["action", "date", "start_date", "end_date", "period_label", "reason"],
+    "required": [
+        "action",
+        "date",
+        "start_date",
+        "end_date",
+        "period_label",
+        "title",
+        "start_time",
+        "duration_minutes",
+        "location",
+        "attendees",
+        "reason",
+    ],
 }
 
 
@@ -50,6 +85,96 @@ def _first_day_of_next_month(value: date) -> date:
     if value.month == 12:
         return date(value.year + 1, 1, 1)
     return date(value.year, value.month + 1, 1)
+
+
+def _empty_action_payload(action_name: str) -> dict[str, Any]:
+    return {
+        "action": action_name,
+        "date": None,
+        "start_date": None,
+        "end_date": None,
+        "period_label": None,
+        "title": None,
+        "start_time": None,
+        "duration_minutes": None,
+        "location": None,
+        "attendees": [],
+        "reason": "",
+    }
+
+
+def _parse_date_text(user_text: str, today: date) -> str | None:
+    normalized = user_text.lower()
+    if "tomorrow" in normalized:
+        return (today + timedelta(days=1)).isoformat()
+    if "today" in normalized:
+        return today.isoformat()
+
+    iso_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", user_text)
+    if iso_match:
+        return iso_match.group(1)
+
+    return None
+
+
+def _parse_time_text(user_text: str) -> str | None:
+    match = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", user_text, re.I)
+    if not match:
+        return None
+
+    hour = int(match.group(1))
+    minute = int(match.group(2) or "0")
+    meridiem = match.group(3).lower()
+    if hour == 12:
+        hour = 0
+    if meridiem == "pm":
+        hour += 12
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _parse_duration_minutes(user_text: str) -> int:
+    match = re.search(r"\bfor\s+(\d+)\s*(minute|minutes|min|mins)\b", user_text, re.I)
+    if match:
+        return int(match.group(1))
+
+    match = re.search(r"\bfor\s+(\d+)\s*(hour|hours|hr|hrs)\b", user_text, re.I)
+    if match:
+        return int(match.group(1)) * 60
+
+    return 30
+
+
+def _infer_create_title(user_text: str) -> str | None:
+    called_match = re.search(
+        r"\bcalled\s+(.+?)(?:\s+(?:today|tomorrow|on|at|for)\b|$)",
+        user_text,
+        re.I,
+    )
+    if called_match:
+        return called_match.group(1).strip(" .")
+
+    with_match = re.search(
+        r"\bwith\s+(.+?)(?:\s+(?:today|tomorrow|on|at|for)\b|$)",
+        user_text,
+        re.I,
+    )
+    if with_match:
+        person = with_match.group(1).strip(" .")
+        if person:
+            return f"Meeting with {person}"
+
+    if any(word in user_text.lower() for word in ["meeting", "event", "call"]):
+        return "Meeting"
+
+    return None
+
+
+def _looks_like_create_request(normalized: str) -> bool:
+    create_words = ["create", "schedule", "add", "book", "put"]
+    event_words = ["meeting", "event", "call", "appointment"]
+    return any(word in normalized for word in create_words) and any(
+        word in normalized for word in event_words
+    )
 
 
 def _parse_common_calendar_action(
@@ -60,30 +185,53 @@ def _parse_common_calendar_action(
     normalized = user_text.lower()
     wants_count = any(word in normalized for word in ["how many", "count"])
 
+    if _looks_like_create_request(normalized):
+        action = _empty_action_payload("create_event_draft")
+        action.update(
+            {
+                "date": _parse_date_text(user_text, today),
+                "title": _infer_create_title(user_text),
+                "start_time": _parse_time_text(user_text),
+                "duration_minutes": _parse_duration_minutes(user_text),
+                "reason": "User asked to create a calendar event.",
+            }
+        )
+        return action
+
     if "this month" in normalized:
         start = date(today.year, today.month, 1)
         end = _first_day_of_next_month(today)
         period_label = today.strftime("%B %Y")
+        action = _empty_action_payload(
+            "count_events_between" if wants_count else "events_between"
+        )
+        action.update(
+            {
+                "start_date": start.isoformat(),
+                "end_date": end.isoformat(),
+                "period_label": period_label,
+                "reason": f"User asked about meetings in {period_label}.",
+            }
+        )
         return {
-            "action": "count_events_between" if wants_count else "events_between",
-            "date": None,
-            "start_date": start.isoformat(),
-            "end_date": end.isoformat(),
-            "period_label": period_label,
-            "reason": f"User asked about meetings in {period_label}.",
+            **action,
         }
 
     if "next 7 days" in normalized:
         start = today
         end = today + timedelta(days=7)
-        return {
-            "action": "count_events_between" if wants_count else "events_between",
-            "date": None,
-            "start_date": start.isoformat(),
-            "end_date": end.isoformat(),
-            "period_label": "the next 7 days",
-            "reason": "User asked about meetings in the next 7 days.",
-        }
+        action = _empty_action_payload(
+            "count_events_between" if wants_count else "events_between"
+        )
+        action.update(
+            {
+                "start_date": start.isoformat(),
+                "end_date": end.isoformat(),
+                "period_label": "the next 7 days",
+                "reason": "User asked about meetings in the next 7 days.",
+            }
+        )
+        return action
 
     return None
 
@@ -107,6 +255,7 @@ Allowed actions:
 - count_events_on_date: for questions asking how many meetings/events are on a date
 - events_between: for questions asking what is on the calendar for a date range
 - count_events_between: for questions asking how many meetings/events are in a date range
+- create_event_draft: for requests to create, add, book, or schedule a calendar event
 - unsupported: for anything that is not a read-only calendar lookup
 
 Rules:
@@ -114,8 +263,11 @@ Rules:
   into absolute YYYY-MM-DD dates.
 - For date actions, set date and use null for start_date/end_date/period_label.
 - For range actions, set start_date inclusive, end_date exclusive, and period_label.
-- Use null for date/start_date/end_date/period_label when action is next_event or unsupported.
-- Do not create, edit, delete, invite, RSVP, or schedule calendar events.
+- For create_event_draft, extract title, date, start_time, duration_minutes,
+  location, and attendees. Use 30 minutes if no duration is supplied.
+- Use null for unknown scalar fields and [] for attendees.
+- Do not choose update or delete actions yet. Use unsupported for update/delete.
+- Do not actually create, edit, delete, invite, RSVP, or schedule calendar events.
 - If the user asks about non-calendar work, choose unsupported.
 """.strip()
 

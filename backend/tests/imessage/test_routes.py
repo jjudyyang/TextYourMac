@@ -55,6 +55,7 @@ class IMessageRoutesTest(unittest.TestCase):
         mock_handle_query.assert_called_once_with(
             "How many meetings do I have tomorrow?",
             content=None,
+            sender_id="+15551234567",
         )
         mock_safe_post.assert_not_called()
 
@@ -171,6 +172,7 @@ class IMessageRoutesTest(unittest.TestCase):
         mock_handle_query.assert_called_once_with(
             "Create a Notion page from this supplied content.",
             content="Build the small loop first.",
+            sender_id="+15551234567",
         )
 
     def test_missing_text_returns_400(self):
