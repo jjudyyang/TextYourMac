@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from app.commands.notion_client import NotionConfigError, create_page_from_content
+from app.commands.notion.client import NotionConfigError, create_page_from_content
 
 
 class NotionClientTest(unittest.TestCase):
@@ -13,7 +13,7 @@ class NotionClientTest(unittest.TestCase):
         },
         clear=False,
     )
-    @patch("app.commands.notion_client.requests.post")
+    @patch("app.commands.notion.client.requests.post")
     def test_create_page_from_content_posts_to_notion(self, mock_post):
         mock_response = Mock()
         mock_response.ok = True
