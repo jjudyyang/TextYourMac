@@ -78,7 +78,7 @@ def supported_queries():
                 "text": "Add this to my backend notes in Notion.",
                 "status": "real",
                 "provider": "notion_mcp",
-                "requires": ["OPENAI_API_KEY", "NOTION_MCP_ACCESS_TOKEN"],
+                "requires": ["OPENAI_API_KEY", "notion-mcp-token.json"],
             },
         ],
     }), 200

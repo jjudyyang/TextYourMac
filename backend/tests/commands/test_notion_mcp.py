@@ -1,8 +1,13 @@
+import json
+import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from app.commands.notion_mcp import (
     DEFAULT_NOTION_MCP_SERVER_URL,
+    DEFAULT_NOTION_MCP_TOKEN_URL,
     NotionMcpConfigError,
     looks_like_notion_query,
     notion_mcp_configured,
@@ -18,11 +23,29 @@ class NotionMcpTest(unittest.TestCase):
         self.assertTrue(looks_like_notion_query("Save this to my project docs."))
         self.assertFalse(looks_like_notion_query("Create a meeting tomorrow."))
 
-    @patch.dict("os.environ", {}, clear=True)
     def test_requires_notion_mcp_token(self):
-        self.assertFalse(notion_mcp_configured())
-        with self.assertRaises(NotionMcpConfigError):
-            run_notion_mcp_task("Add this to my notes.")
+        with tempfile.TemporaryDirectory() as tempdir:
+            token_path = Path(tempdir) / "missing-notion-token.json"
+            with patch.dict(
+                "os.environ",
+                {"NOTION_MCP_TOKEN_PATH": str(token_path)},
+                clear=True,
+            ):
+                self.assertFalse(notion_mcp_configured())
+                with self.assertRaises(NotionMcpConfigError):
+                    run_notion_mcp_task("Add this to my notes.")
+
+    def test_configured_with_saved_token_file(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            token_path = Path(tempdir) / "notion-mcp-token.json"
+            token_path.write_text(json.dumps({"access_token": "saved-token"}))
+
+            with patch.dict(
+                "os.environ",
+                {"NOTION_MCP_TOKEN_PATH": str(token_path)},
+                clear=True,
+            ):
+                self.assertTrue(notion_mcp_configured())
 
     @patch.dict(
         "os.environ",
@@ -73,6 +96,70 @@ class NotionMcpTest(unittest.TestCase):
         self.assertEqual(notion_tool["authorization"], "notion-oauth-token")
         self.assertIn("search", notion_tool["allowed_tools"])
         self.assertIn("notion-update-page", notion_tool["allowed_tools"])
+
+    @patch("app.commands.notion_mcp.requests.post")
+    def test_expired_saved_token_refreshes_before_openai_call(self, mock_post):
+        with tempfile.TemporaryDirectory() as tempdir:
+            token_path = Path(tempdir) / "notion-mcp-token.json"
+            token_path.write_text(
+                json.dumps(
+                    {
+                        "access_token": "expired-token",
+                        "refresh_token": "refresh-token",
+                        "client_id": "client-123",
+                        "token_endpoint": DEFAULT_NOTION_MCP_TOKEN_URL,
+                        "expiry": (
+                            datetime.now(timezone.utc) - timedelta(minutes=5)
+                        ).isoformat(),
+                    }
+                )
+            )
+
+            refresh_response = Mock()
+            refresh_response.ok = True
+            refresh_response.json.return_value = {
+                "access_token": "fresh-token",
+                "refresh_token": "rotated-refresh-token",
+                "expires_in": 3600,
+            }
+            openai_response = Mock()
+            openai_response.ok = True
+            openai_response.json.return_value = {
+                "output_text": (
+                    '{"action":"created_page","answer":"Created Project Notes.",'
+                    '"title":"Project Notes","page_url":"https://notion.so/project",'
+                    '"page_id":"page-456","target":"project notes",'
+                    '"confidence":"high","tool_calls":[]}'
+                ),
+                "output": [{"type": "mcp_call", "name": "notion-create-pages"}],
+            }
+            mock_post.side_effect = [refresh_response, openai_response]
+
+            with patch.dict(
+                "os.environ",
+                {
+                    "OPENAI_API_KEY": "sk-test",
+                    "NOTION_MCP_TOKEN_PATH": str(token_path),
+                },
+                clear=True,
+            ):
+                result = run_notion_mcp_task("Create project notes in Notion.")
+
+            self.assertEqual(result["action"], "created_page")
+            self.assertEqual(mock_post.call_count, 2)
+
+            refresh_call = mock_post.call_args_list[0]
+            self.assertEqual(refresh_call.args[0], DEFAULT_NOTION_MCP_TOKEN_URL)
+            self.assertEqual(refresh_call.kwargs["data"]["grant_type"], "refresh_token")
+            self.assertEqual(refresh_call.kwargs["data"]["client_id"], "client-123")
+
+            openai_call = mock_post.call_args_list[1]
+            notion_tool = openai_call.kwargs["json"]["tools"][0]
+            self.assertEqual(notion_tool["authorization"], "fresh-token")
+
+            saved_token = json.loads(token_path.read_text())
+            self.assertEqual(saved_token["access_token"], "fresh-token")
+            self.assertEqual(saved_token["refresh_token"], "rotated-refresh-token")
 
 
 if __name__ == "__main__":
