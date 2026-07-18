@@ -1,12 +1,11 @@
-from app.commands.calendar.service import (
+from app.tasks.calendar.service import (
     CalendarUnsupportedQuery,
     answer_calendar_query,
     has_active_calendar_workflow,
     looks_like_calendar_query,
 )
-from app.commands.local_system import count_tmux_processes
-from app.commands.notion.client import NotionError, create_page_from_content
-from app.commands.notion.mcp import (
+from app.tasks.notion.client import NotionError, create_page_from_content
+from app.tasks.notion.mcp import (
     NotionMcpConfigError,
     NotionMcpError,
     answer_notion_mcp_query,
@@ -31,15 +30,6 @@ def handle_query(
 
     if has_active_calendar_workflow(sender_id):
         return answer_calendar_query(text, sender_id=sender_id)
-
-    if normalized == "how many tmux processes are running?":
-        data = count_tmux_processes()
-        return {
-            "ok": True,
-            "intent": "tmux_process_count",
-            "answer": f"{data['count']} tmux processes are running.",
-            "data": data,
-        }
 
     if normalized == "create a notion page from this supplied content.":
         if not content or not str(content).strip():

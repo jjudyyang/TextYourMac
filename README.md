@@ -1,4 +1,4 @@
-# TextYourMac: Mac-use AI Voice Agents
+# TextYourMac: Text-first Mac Automation
 
 Control your Mac with AI agents through text-first workflows.
 
@@ -8,14 +8,14 @@ Control your Mac with AI agents through text-first workflows.
 2. **Desktop Operator bridge**: Forward prompts to Agent-S/Desktop Operator and stream action updates to the UI.
 3. **Notion organization**: Create pages directly or run fuzzy Notion MCP create/update tasks.
 4. **Calendar commands**: Query and create Google Calendar events with confirmation.
-5. **Audio utilities**: Transcribe and synthesize audio through fish.audio.
+5. **Image context**: Understand image attachments through OpenAI multimodal calls.
 
 ## Overview
 
 The project is organized into three folders:
 
 1. `Agent-S` - Desktop Operator, a fork of the Agent-S computer-use framework.
-2. `backend` - Flask server for iMessage, command routing, Notion, Calendar, and audio endpoints.
+2. `backend` - Flask server for iMessage, task routing, Notion, and Calendar.
 3. `frontend` - Electron UI for prompts, current actions, and screenshots.
 
 ## Quick Start
@@ -44,9 +44,9 @@ npm rebuild sharp
 ```bash
 export OPENAI_API_KEY="sk-your-openai-key"
 
-# Optional: enable TTS/STT
-export FISH_API_KEY="key"
 ```
+
+Use `backend/.env.example` as the backend environment checklist.
 
 **3. Give Agent Permission to Control Keyboard/Mouse**
 

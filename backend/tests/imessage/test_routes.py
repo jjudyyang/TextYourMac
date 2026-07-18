@@ -13,7 +13,7 @@ os.environ.setdefault("SERVER_PORT", "8003")
 
 from flask import Flask
 
-from app.commands.service import UnsupportedQuery
+from app.tasks.service import UnsupportedQuery
 from app.imessage.routes import imessage_bp
 
 
@@ -64,15 +64,15 @@ class IMessageRoutesTest(unittest.TestCase):
     def test_status_returns_latest_processed_message(self, mock_handle_query):
         mock_handle_query.return_value = {
             "ok": True,
-            "intent": "tmux_process_count",
-            "answer": "2 tmux processes are running.",
+            "intent": "calendar_next_event",
+            "answer": "Your next event is Demo at 1:00 PM.",
         }
         self.client.post(
             "/api/new_imessage",
             json={
                 "trace_id": "imsg-456",
                 "rowid": 456,
-                "text": "How many tmux processes are running?",
+                "text": "When is my next event?",
                 "phone_number": "+15551234567",
             },
         )
@@ -83,7 +83,7 @@ class IMessageRoutesTest(unittest.TestCase):
         payload = response.get_json()
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["latest"]["trace_id"], "imsg-456")
-        self.assertEqual(payload["latest"]["intent"], "tmux_process_count")
+        self.assertEqual(payload["latest"]["intent"], "calendar_next_event")
         self.assertFalse(payload["latest"]["reply_sent"])
 
     @patch.dict(os.environ, {"IMESSAGE_REPLY_MODE": "none"})

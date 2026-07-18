@@ -4,17 +4,16 @@ Route ownership:
 
 - `app/main.py` creates and runs the Flask application.
 - `app/agent/routes.py` owns `/api/chat`, `/api/stop`, `/api/pause`, `/api/resume`, `/api/currentaction`, and `/api/completetask`.
-- `app/audio/routes.py` owns `/api/audio/transcribe` and `/api/audio/synthesize`.
 - `app/imessage/routes.py` owns `/api/send_imessage` and `/api/new_imessage`.
-- `app/commands/routes.py` owns `/api/query` and `/api/query/supported`.
+- `app/tasks/routes.py` owns `/api/query` and `/api/query/supported`.
 
 Supporting modules:
 
 - `app/config.py` loads `.env` and shared settings.
 - `app/common/http.py` contains HTTP forwarding and trace helpers.
-- `app/audio/fish_client.py` wraps fish.audio ASR/TTS.
-- `app/audio/playback.py` handles local voice playback.
 - `app/imessage/server.py` is the standalone iMessage polling/sending bridge server.
+- `app/intake/context_builder.py` prepares text and image attachments for routing.
+- `app/tasks/` contains the Notion and Calendar task handlers.
 
 ## Run
 
@@ -25,12 +24,13 @@ uv run -m app.main
 uv run -m app.imessage.server
 ```
 
-The legacy launchers still work:
+The backend reads configuration from the repo-root `.env`. Use
+`backend/.env.example` as the backend-specific checklist.
 
-```bash
-uv run main.py
-uv run imessage_bridge.py
-```
+## Image Context
+
+Incoming image attachments are understood with OpenAI multimodal calls through
+`app/intake/context_builder.py`. There is no local OCR runtime in the backend.
 
 ## Notion MCP
 

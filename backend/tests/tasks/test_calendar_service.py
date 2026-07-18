@@ -2,12 +2,12 @@ from datetime import date
 from unittest.mock import patch
 import unittest
 
-from app.commands.calendar.service import (
+from app.tasks.calendar.service import (
     CalendarUnsupportedQuery,
     answer_calendar_query,
 )
-from app.commands.calendar.agent import _parse_common_calendar_action
-from app.commands.calendar.session import clear_all_calendar_sessions
+from app.tasks.calendar.agent import _parse_common_calendar_action
+from app.tasks.calendar.session import clear_all_calendar_sessions
 
 
 class CalendarServiceTest(unittest.TestCase):
@@ -17,8 +17,8 @@ class CalendarServiceTest(unittest.TestCase):
     def tearDown(self):
         clear_all_calendar_sessions()
 
-    @patch("app.commands.calendar.service.parse_calendar_action")
-    @patch("app.commands.calendar.service.get_next_event")
+    @patch("app.tasks.calendar.service.parse_calendar_action")
+    @patch("app.tasks.calendar.service.get_next_event")
     def test_next_event_query(self, mock_get_next_event, mock_parse_action):
         mock_parse_action.return_value = {
             "action": "next_event",
@@ -40,8 +40,8 @@ class CalendarServiceTest(unittest.TestCase):
         self.assertEqual(result["intent"], "calendar_next_event")
         self.assertIn("Design review", result["answer"])
 
-    @patch("app.commands.calendar.service.parse_calendar_action")
-    @patch("app.commands.calendar.service.get_events_for_day")
+    @patch("app.tasks.calendar.service.parse_calendar_action")
+    @patch("app.tasks.calendar.service.get_events_for_day")
     def test_how_many_meetings_tomorrow(
         self,
         mock_get_events_for_day,
@@ -66,8 +66,8 @@ class CalendarServiceTest(unittest.TestCase):
         self.assertEqual(result["intent"], "calendar_count_events")
         self.assertEqual(result["data"]["count"], 2)
 
-    @patch("app.commands.calendar.service.parse_calendar_action")
-    @patch("app.commands.calendar.service.get_events_for_day")
+    @patch("app.tasks.calendar.service.parse_calendar_action")
+    @patch("app.tasks.calendar.service.get_events_for_day")
     def test_calendar_two_weeks_from_now(
         self,
         mock_get_events_for_day,
@@ -89,8 +89,8 @@ class CalendarServiceTest(unittest.TestCase):
         self.assertEqual(result["intent"], "calendar_list_events")
         mock_get_events_for_day.assert_called_once_with(date(2026, 8, 1))
 
-    @patch("app.commands.calendar.service.parse_calendar_action")
-    @patch("app.commands.calendar.service.get_events_between_dates")
+    @patch("app.tasks.calendar.service.parse_calendar_action")
+    @patch("app.tasks.calendar.service.get_events_between_dates")
     def test_how_many_meetings_this_month(
         self,
         mock_get_events_between_dates,
@@ -159,7 +159,7 @@ class CalendarServiceTest(unittest.TestCase):
         self.assertIn("Reply yes", result["answer"])
         self.assertTrue(result["data"]["awaiting_confirmation"])
 
-    @patch("app.commands.calendar.service.create_event")
+    @patch("app.tasks.calendar.service.create_event")
     def test_create_meeting_confirmation_creates_event(self, mock_create_event):
         mock_create_event.return_value = {
             "id": "event-123",
@@ -182,7 +182,7 @@ class CalendarServiceTest(unittest.TestCase):
         self.assertIn("Created Demo Prep", result["answer"])
         mock_create_event.assert_called_once()
 
-    @patch("app.commands.calendar.service.create_event")
+    @patch("app.tasks.calendar.service.create_event")
     def test_create_meeting_no_cancels_without_write(self, mock_create_event):
         answer_calendar_query(
             "Create a meeting called Demo Prep tomorrow at 3pm",
@@ -224,7 +224,7 @@ class CalendarServiceTest(unittest.TestCase):
             "Toronto Reference Library",
         )
 
-    @patch("app.commands.calendar.service.parse_calendar_action")
+    @patch("app.tasks.calendar.service.parse_calendar_action")
     def test_unsupported_calendar_query(self, mock_parse_action):
         mock_parse_action.return_value = {
             "action": "unsupported",

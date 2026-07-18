@@ -1,13 +1,8 @@
 import os
 import re
-from collections import defaultdict
-from io import BytesIO
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
-import pytesseract
 import requests
-from PIL import Image
-from pytesseract import Output
 
 from src.s3.memory.procedural_memory import PROCEDURAL_MEMORY
 from src.s3.core.mllm import LMMAgent
@@ -246,86 +241,35 @@ class OSWorldACI(ACI):
         assert len(numericals) >= 2
         return [int(numericals[0]), int(numericals[1])]
 
-    # Calls pytesseract to generate word level bounding boxes for text grounding
-    def get_ocr_elements(self, b64_image_data: str) -> Tuple[str, List]:
-        image = Image.open(BytesIO(b64_image_data))
-        image_data = pytesseract.image_to_data(image, output_type=Output.DICT)
-
-        # Clean text by removing leading and trailing spaces and non-alphabetical characters, but keeping punctuation
-        for i, word in enumerate(image_data["text"]):
-            image_data["text"][i] = re.sub(
-                r"^[^a-zA-Z\s.,!?;:\-\+]+|[^a-zA-Z\s.,!?;:\-\+]+$", "", word
-            )
-
-        ocr_elements = []
-        ocr_table = "Text Table:\nWord id\tText\n"
-        # Obtain the <id, text, group number, word number> for each valid element
-        grouping_map = defaultdict(list)
-        ocr_id = 0
-        for i in range(len(image_data["text"])):
-            block_num = image_data["block_num"][i]
-            if image_data["text"][i]:
-                grouping_map[block_num].append(image_data["text"][i])
-                ocr_table += f"{ocr_id}\t{image_data['text'][i]}\n"
-                ocr_elements.append(
-                    {
-                        "id": ocr_id,
-                        "text": image_data["text"][i],
-                        "group_num": block_num,
-                        "word_num": len(grouping_map[block_num]),
-                        "left": image_data["left"][i],
-                        "top": image_data["top"][i],
-                        "width": image_data["width"][i],
-                        "height": image_data["height"][i],
-                    }
-                )
-                ocr_id += 1
-
-        return ocr_table, ocr_elements
-
-    # Given the state and worker's text phrase, generate the coords of the first/last word in the phrase
+    # Given the state and worker's text phrase, generate text coords through the multimodal model.
     def generate_text_coords(
         self, phrase: str, obs: Dict, alignment: str = ""
     ) -> List[int]:
-
-        ocr_table, ocr_elements = self.get_ocr_elements(obs["screenshot"])
-
-        alignment_prompt = ""
+        alignment_prompt = "the center of"
         if alignment == "start":
-            alignment_prompt = "**Important**: Output the word id of the FIRST word in the provided phrase.\n"
+            alignment_prompt = "the left-middle point of the first word in"
         elif alignment == "end":
-            alignment_prompt = "**Important**: Output the word id of the LAST word in the provided phrase.\n"
+            alignment_prompt = "the right-middle point of the last word in"
 
-        # Load LLM prompt
         self.text_span_agent.reset()
         self.text_span_agent.add_message(
-            alignment_prompt + "Phrase: " + phrase + "\n" + ocr_table, role="user"
-        )
-        self.text_span_agent.add_message(
-            "Screenshot:\n", image_content=obs["screenshot"], role="user"
+            (
+                f"Find {alignment_prompt} this visible text phrase: {phrase!r}.\n"
+                "Return only the pixel coordinate as two integers: x, y.\n"
+                "Use the screenshot's original coordinate space."
+            ),
+            image_content=obs["screenshot"],
+            role="user",
         )
 
-        # Obtain the target element
         response = call_llm_safe(self.text_span_agent)
         print("TEXT SPAN AGENT RESPONSE:", response)
         numericals = re.findall(r"\d+", response)
-        if len(numericals) > 0:
-            text_id = int(numericals[-1])
-        else:
-            text_id = 0
-        elem = ocr_elements[text_id]
+        if len(numericals) >= 2:
+            return [int(numericals[0]), int(numericals[1])]
 
-        # Compute the element coordinates
-        if alignment == "start":
-            coords = [elem["left"], elem["top"] + (elem["height"] // 2)]
-        elif alignment == "end":
-            coords = [elem["left"] + elem["width"], elem["top"] + (elem["height"] // 2)]
-        else:
-            coords = [
-                elem["left"] + (elem["width"] // 2),
-                elem["top"] + (elem["height"] // 2),
-            ]
-        return coords
+        fallback_phrase = f"{alignment_prompt} the text phrase {phrase!r}"
+        return self.generate_coords(fallback_phrase, obs)
 
     def assign_screenshot(self, obs: Dict):
         self.obs = obs

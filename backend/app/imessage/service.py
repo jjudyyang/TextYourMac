@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from threading import Lock
 from typing import Any, Dict, Optional
 
-from app.commands.service import UnsupportedQuery, handle_query
+from app.tasks.service import UnsupportedQuery, handle_query
 from app.common.http import safe_post, text_preview, trace_id_from_payload
 from app.config import IMESSAGE_REPLY_MODE
 from app.imessage.client import imessage_bridge_client

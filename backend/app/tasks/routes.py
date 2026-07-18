@@ -1,12 +1,12 @@
 from flask import Blueprint, jsonify, request
-from app.commands.service import UnsupportedQuery, handle_query
+from app.tasks.service import UnsupportedQuery, handle_query
 import logging
 
-commands_bp = Blueprint("commands", __name__)
+tasks_bp = Blueprint("tasks", __name__)
 logger = logging.getLogger(__name__)
 
 
-@commands_bp.route("/api/query", methods=["POST"])
+@tasks_bp.route("/api/query", methods=["POST"])
 def query():
     payload = request.get_json(silent=True) or {}
 
@@ -16,7 +16,6 @@ def query():
     content_items = payload.get("content_items")
     tool_hints = payload.get("tool_hints")
 
-    print(f"query text: {text}")
     logger.info(">>> /api/query text: %s", text)
 
     if not text:
@@ -37,16 +36,11 @@ def query():
     except UnsupportedQuery as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
-@commands_bp.route("/api/query/supported", methods=["GET"])
+@tasks_bp.route("/api/query/supported", methods=["GET"])
 def supported_queries():
     return jsonify({
         "ok": True,
         "queries": [
-            {
-                "intent": "tmux_process_count",
-                "text": "How many tmux processes are running?",
-                "status": "real",
-            },
             {
                 "intent": "calendar_next_event",
                 "text": "When is my next event?",

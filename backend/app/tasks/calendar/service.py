@@ -4,8 +4,8 @@ import re
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from app.commands.calendar.agent import parse_calendar_action
-from app.commands.calendar.client import (
+from app.tasks.calendar.agent import parse_calendar_action
+from app.tasks.calendar.client import (
     CalendarError,
     calendar_timezone,
     create_event,
@@ -13,13 +13,13 @@ from app.commands.calendar.client import (
     get_events_for_day,
     get_next_event,
 )
-from app.commands.calendar.session import (
+from app.tasks.calendar.session import (
     clear_calendar_session,
     get_calendar_session,
     has_calendar_session,
     set_calendar_session,
 )
-from app.commands.llm_client import LLMError
+from app.tasks.llm_client import LLMError
 
 
 class CalendarUnsupportedQuery(Exception):

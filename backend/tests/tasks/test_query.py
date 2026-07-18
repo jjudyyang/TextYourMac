@@ -3,36 +3,19 @@ from unittest.mock import patch
 
 from flask import Flask
 
-from app.commands.routes import commands_bp
+from app.tasks.routes import tasks_bp
 
 
 class QueryRouteTest(unittest.TestCase):
     def setUp(self):
         app = Flask(__name__)
-        app.register_blueprint(commands_bp)
+        app.register_blueprint(tasks_bp)
         self.client = app.test_client()
 
     def post_query(self, payload):
         return self.client.post("/api/query", json=payload)
 
-    @patch("app.commands.service.count_tmux_processes")
-    def test_tmux_process_count(self, mock_count_tmux_processes):
-        mock_count_tmux_processes.return_value = {
-            "count": 2,
-            "processes": ["123 tmux", "456 tmux: server"],
-        }
-
-        response = self.post_query(
-            {"text": "How many tmux processes are running?"}
-        )
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertTrue(payload["ok"])
-        self.assertEqual(payload["intent"], "tmux_process_count")
-        self.assertEqual(payload["data"]["count"], 2)
-
-    @patch("app.commands.service.answer_calendar_query")
+    @patch("app.tasks.service.answer_calendar_query")
     def test_calendar_two_weeks_from_now(self, mock_answer_calendar_query):
         mock_answer_calendar_query.return_value = {
             "ok": True,
@@ -54,7 +37,7 @@ class QueryRouteTest(unittest.TestCase):
         self.assertEqual(payload["intent"], "calendar_list_events")
         self.assertEqual(payload["data"]["date"], "2026-08-01")
 
-    @patch("app.commands.service.answer_calendar_query")
+    @patch("app.tasks.service.answer_calendar_query")
     def test_calendar_next_event(self, mock_answer_calendar_query):
         mock_answer_calendar_query.return_value = {
             "ok": True,
@@ -83,7 +66,7 @@ class QueryRouteTest(unittest.TestCase):
         self.assertIn("calendar_next_event", intents)
         self.assertIn("calendar_count_events", intents)
 
-    @patch("app.commands.service.create_page_from_content")
+    @patch("app.tasks.service.create_page_from_content")
     def test_create_notion_page_from_content(self, mock_create_page):
         mock_create_page.return_value = {
             "title": "TextYourMac Note",
@@ -106,8 +89,8 @@ class QueryRouteTest(unittest.TestCase):
         self.assertEqual(payload["intent"], "create_notion_page")
         mock_create_page.assert_called_once_with("Build the small loop first.")
 
-    @patch("app.commands.service.answer_notion_mcp_query")
-    @patch("app.commands.service.notion_mcp_configured")
+    @patch("app.tasks.service.answer_notion_mcp_query")
+    @patch("app.tasks.service.notion_mcp_configured")
     def test_fuzzy_notion_query_uses_mcp(
         self,
         mock_notion_mcp_configured,
@@ -139,7 +122,7 @@ class QueryRouteTest(unittest.TestCase):
             content="The MCP path should search first.",
         )
 
-    @patch("app.commands.service.notion_mcp_configured")
+    @patch("app.tasks.service.notion_mcp_configured")
     def test_fuzzy_notion_query_requires_mcp_config(
         self,
         mock_notion_mcp_configured,

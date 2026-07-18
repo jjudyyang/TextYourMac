@@ -13,8 +13,6 @@ from flask import Blueprint, jsonify, request
 
 from app.agent.client import agent_s_client, proxy_agent_command, ui_client
 from app.agent.service import ScreenshotError, capture_screenshot
-from app.audio import fish_client as audio
-from app.audio.playback import play_audio_bytes, synthesize_speech_payload
 from app.common.http import forward_response, safe_post, text_preview, trace_id_from_payload
 from app.imessage.client import imessage_bridge_client
 from app.imessage.service import get_last_requester_phone
@@ -95,21 +93,6 @@ def current_action():
         if isinstance(value, str) and value.strip().lower() == "stopping":
             proxy_agent_command("/api/stop")
             break
-
-    text = str(payload.get("voice_summary", "") or "").strip()
-    voice = "b545c585f631496c914815291da4e893"
-    audio_format = "mp3"
-
-    if text:
-        try:
-            audio_bytes, _ = synthesize_speech_payload(
-                text,
-                voice=voice,
-                audio_format=audio_format,
-            )
-            play_audio_bytes(audio_bytes, audio_format=audio_format)
-        except (audio.FishAudioError, ValueError) as exc:
-            logging.error("Failed to synthesize voice notification: %s", exc)
 
     logging.info("[TRACE %s] -> UI /api/currentaction", trace_id)
     response = safe_post(ui_client, "/api/currentaction", payload)

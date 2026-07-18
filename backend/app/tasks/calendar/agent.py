@@ -4,8 +4,8 @@ import re
 from datetime import date, timedelta
 from typing import Any
 
-from app.commands.calendar.client import calendar_timezone
-from app.commands.llm_client import create_structured_response
+from app.tasks.calendar.client import calendar_timezone
+from app.tasks.llm_client import create_structured_response
 
 
 CALENDAR_ACTION_SCHEMA: dict[str, Any] = {

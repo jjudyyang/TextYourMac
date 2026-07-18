@@ -5,11 +5,10 @@ from __future__ import annotations
 from flask import Flask
 
 from app.agent.routes import agent_bp
-from app.audio.routes import audio_bp
 from app.common.logging import configure_logging
 from app.config import SERVER_HOST, SERVER_PORT, env_bool
 from app.imessage.routes import imessage_bp
-from app.commands.routes import commands_bp
+from app.tasks.routes import tasks_bp
 
 
 def create_app() -> Flask:
@@ -17,9 +16,8 @@ def create_app() -> Flask:
     configure_logging()
     app = Flask(__name__)
     app.register_blueprint(agent_bp)
-    app.register_blueprint(audio_bp)
     app.register_blueprint(imessage_bp)
-    app.register_blueprint(commands_bp)
+    app.register_blueprint(tasks_bp)
     return app
 
 

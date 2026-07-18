@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from app.commands.llm_client import (
+from app.tasks.llm_client import (
     LLMConfigError,
     LLMError,
     create_multimodal_structured_response,

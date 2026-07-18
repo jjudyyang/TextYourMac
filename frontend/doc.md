@@ -37,9 +37,9 @@ win.loadURL('file://' + __dirname + '/index.html');
 
 The overlay captures clipboard data, screenshots, or selected text and sends this information to an AI backend (e.g., OpenAI) via WebSockets or HTTP requests. This backend quickly processes and returns useful suggestions or solutions.
 
-### Screen Capture and OCR
+### Screen Capture and Image Understanding
 
-Advanced implementations use native modules (like node-ffi, robotjs) to capture specific screen areas and run OCR (Optical Character Recognition) using libraries like Tesseract.js. This lets the overlay extract text directly from your screen.
+Advanced implementations use native modules (like node-ffi or robotjs) to capture specific screen areas, then send screenshots to an AI backend such as OpenAI for image understanding. This avoids a local OCR runtime in the frontend.
 
 ### Clipboard Monitoring
 
