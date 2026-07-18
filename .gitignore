@@ -1,0 +1,4 @@
+google-calendar-token*.json
+notion-mcp-token.json
+.env
+.DS_Store

@@ -6,16 +6,15 @@ trap 'kill 0' EXIT INT
 
 # Start backend services
 cd backend
-uv run main.py &
-uv run imessage_bridge.py &
-uv run call.py &
+uv run -m app.main &
+uv run -m app.imessage.server &
 cd ..
 
 # Start Agent S
 cd Agent-S
-# ./run_demo_fast.sh & # What we used in demo video. Needs UI-TARS on Hugging Face
-# ./run_demo_best.sh & # Agent S3 settings. Needs UI-TARS on Hugging Face
-./run_grok.sh & # Fastest option (recommended)
+# ./run_demo_fast.sh & # Demo-video mode; needs UI-TARS on Hugging Face
+# ./run_demo_best.sh & # Agent S3 settings; needs UI-TARS on Hugging Face
+./run_grok.sh & # Fastest option
 # ./run_openai.sh & # Likely most widely available option
 cd ..
 

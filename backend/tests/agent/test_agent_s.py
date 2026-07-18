@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Agent-S mock server that receives iMessages from main.py, processes them with an LLM,
+Desktop Operator mock server that receives iMessages from main.py, processes them with an LLM,
 and sends responses back via the send_imessage endpoint.
 """
 
@@ -24,7 +24,7 @@ logging.basicConfig(level=LOG_LEVEL)
 app = Flask(__name__)
 logger = logging.getLogger(__name__)
 
-ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
 # Configuration
@@ -165,18 +165,18 @@ def health() -> Any:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Agent-S mock server with optional interactive CLI",
+        description="Desktop Operator mock server with optional interactive CLI",
     )
     parser.add_argument(
         "--host",
         default=AGENT_HOST,
-        help="Host interface for the Agent-S server (default: %(default)s)",
+        help="Host interface for the Desktop Operator server (default: %(default)s)",
     )
     parser.add_argument(
         "--port",
         type=int,
         default=AGENT_PORT,
-        help="Port for the Agent-S server (default: %(default)s)",
+        help="Port for the Desktop Operator server (default: %(default)s)",
     )
     parser.add_argument(
         "--backend-url",
@@ -198,7 +198,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run_server(host: str, port: int, debug: bool) -> None:
-    logger.info("Starting Agent-S server on port %d", port)
+    logger.info("Starting Desktop Operator server on port %d", port)
     logger.info("Backend URL: %s", BACKEND_BASE_URL)
     logger.info("LLM enabled: %s", LLM_ENABLED)
     if LLM_ENABLED:
@@ -208,7 +208,7 @@ def run_server(host: str, port: int, debug: bool) -> None:
 
 
 def interactive_shell() -> None:
-    print("Interactive Agent-S CLI ready. Commands: outgoing | help | quit")
+    print("Interactive Desktop Operator CLI ready. Commands: outgoing | help | quit")
     while True:
         try:
             command = input("agent-cli> ").strip().lower()
@@ -283,7 +283,7 @@ if __name__ == "__main__":
         )
         server_thread.start()
         print(
-            "Agent-S server running in background on http://{}:{}".format(
+            "Desktop Operator server running in background on http://{}:{}".format(
                 args.host if args.host != "0.0.0.0" else "127.0.0.1",
                 args.port,
             )
@@ -291,6 +291,6 @@ if __name__ == "__main__":
         try:
             interactive_shell()
         finally:
-            print("Stopping Agent-S server thread...")
+            print("Stopping Desktop Operator server thread...")
     else:
         run_server(**server_args)
