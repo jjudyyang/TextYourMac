@@ -13,6 +13,8 @@ def query():
     text = str(payload.get("text") or "").strip()
     content = payload.get("content")
     sender_id = payload.get("sender_id") or payload.get("phone_number")
+    content_items = payload.get("content_items")
+    tool_hints = payload.get("tool_hints")
 
     print(f"query text: {text}")
     logger.info(">>> /api/query text: %s", text)
@@ -21,7 +23,15 @@ def query():
         return jsonify({"ok": False, "error": "text is required"}), 400
 
     try:
-        result = handle_query(text, content=content, sender_id=sender_id)
+        handle_kwargs = {
+            "content": content,
+            "sender_id": sender_id,
+        }
+        if content_items or tool_hints:
+            handle_kwargs["content_items"] = content_items
+            handle_kwargs["tool_hints"] = tool_hints
+
+        result = handle_query(text, **handle_kwargs)
         status_code = 400 if result.get("ok") is False else 200
         return jsonify(result), status_code
     except UnsupportedQuery as exc:

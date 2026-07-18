@@ -12,6 +12,7 @@ from app.commands.service import UnsupportedQuery, handle_query
 from app.common.http import safe_post, text_preview, trace_id_from_payload
 from app.config import IMESSAGE_REPLY_MODE
 from app.imessage.client import imessage_bridge_client
+from app.intake.context_builder import prepare_command_context
 
 
 logger = logging.getLogger(__name__)
@@ -67,21 +68,35 @@ def get_latest_imessage_status() -> Dict[str, Any]:
 def process_incoming_imessage(payload: Dict[str, Any]) -> Dict[str, Any]:
     trace_id = trace_id_from_payload(payload)
     text = _message_text(payload)
-    if not text:
-        raise IMessagePayloadError("text is required")
+    attachments = payload.get("attachments")
+    if not text and not attachments:
+        raise IMessagePayloadError("text or attachments are required")
 
     record_requester_phone(payload.get("phone_number"))
     query_text, content = _query_from_imessage_text(text)
+    prepared = prepare_command_context(
+        user_text=query_text,
+        content=content,
+        attachments=attachments,
+    )
     sender_id = _sender_id(payload)
 
     logger.info(
         "[TRACE %s] -> /api/query from iMessage rowid=%s query=%r",
         trace_id,
         payload.get("rowid"),
-        text_preview(query_text),
+        text_preview(prepared.query_text),
     )
     try:
-        result = handle_query(query_text, content=content, sender_id=sender_id)
+        handle_kwargs = {
+            "content": prepared.content,
+            "sender_id": sender_id,
+        }
+        if prepared.content_items or prepared.tool_hints:
+            handle_kwargs["content_items"] = prepared.content_items
+            handle_kwargs["tool_hints"] = prepared.tool_hints
+
+        result = handle_query(prepared.query_text, **handle_kwargs)
     except UnsupportedQuery as exc:
         result = {
             "ok": False,
@@ -93,7 +108,9 @@ def process_incoming_imessage(payload: Dict[str, Any]) -> Dict[str, Any]:
         payload=payload,
         trace_id=trace_id,
         text=text,
-        query_text=query_text,
+        query_text=prepared.query_text,
+        content_items=prepared.content_items,
+        tool_hints=prepared.tool_hints,
         result=result,
         reply=reply,
     )
@@ -225,6 +242,8 @@ def _build_status_record(
     trace_id: str,
     text: str,
     query_text: str,
+    content_items: list[dict[str, Any]],
+    tool_hints: list[str],
     result: Dict[str, Any],
     reply: Dict[str, Any],
 ) -> Dict[str, Any]:
@@ -237,6 +256,8 @@ def _build_status_record(
         or payload.get("phone_number"),
         "text": text,
         "query_text": query_text,
+        "content_items": content_items,
+        "tool_hints": tool_hints,
         "ok": bool(result.get("ok")),
         "intent": result.get("intent"),
         "answer": result.get("answer"),

@@ -54,7 +54,7 @@ OPENAI_API_KEY=...
 Then run the one-time local OAuth helper:
 
 ```bash
-uv run python scripts/notion_mcp_auth.py
+uv run python scripts/notion/mcp_auth.py
 ```
 
 This opens Notion in your browser, saves `notion-mcp-token.json` at the repo

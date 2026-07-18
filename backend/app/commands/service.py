@@ -5,8 +5,8 @@ from app.commands.calendar.service import (
     looks_like_calendar_query,
 )
 from app.commands.local_system import count_tmux_processes
-from app.commands.notion_client import NotionError, create_page_from_content
-from app.commands.notion_mcp import (
+from app.commands.notion.client import NotionError, create_page_from_content
+from app.commands.notion.mcp import (
     NotionMcpConfigError,
     NotionMcpError,
     answer_notion_mcp_query,
@@ -23,8 +23,11 @@ def handle_query(
     text: str,
     content: str | None = None,
     sender_id: str | None = None,
+    content_items: list[dict] | None = None,
+    tool_hints: list[str] | None = None,
 ):
     normalized = text.strip().lower()
+    hints = set(tool_hints or [])
 
     if has_active_calendar_workflow(sender_id):
         return answer_calendar_query(text, sender_id=sender_id)
@@ -62,7 +65,7 @@ def handle_query(
             "data": data,
         }
 
-    if looks_like_notion_query(text):
+    if looks_like_notion_query(text) or "notion" in hints:
         if not content or not str(content).strip():
             content = None
 
@@ -89,13 +92,13 @@ def handle_query(
             "intent": "notion_mcp",
             "answer": (
                 "Fuzzy Notion tasks need Notion MCP connected. Run "
-                "`uv run python scripts/notion_mcp_auth.py`, or set "
+                "`uv run python scripts/notion/mcp_auth.py`, or set "
                 "NOTION_MCP_ACCESS_TOKEN/NOTION_MCP_AUTHORIZATION."
             ),
             "error": "notion_mcp_config_required",
         }
 
-    if looks_like_calendar_query(text):
+    if looks_like_calendar_query(text) or "calendar" in hints:
         try:
             return answer_calendar_query(text, sender_id=sender_id)
         except CalendarUnsupportedQuery:
