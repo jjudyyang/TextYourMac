@@ -10,3 +10,6 @@ logs/
 
 # Local Google OAuth credentials
 google-calendar-token*.json
+
+# Local Notion MCP OAuth credentials
+notion-mcp-token*.json
