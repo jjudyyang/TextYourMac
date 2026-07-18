@@ -18,10 +18,11 @@ import time
 import uuid
 from collections import deque
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Optional
+from urllib.parse import unquote, urlparse
 
 import requests
 from flask import Flask, jsonify, request
@@ -223,6 +224,7 @@ class IncomingMessage:
     conversation: str
     is_group: bool
     is_from_me: bool
+    attachments: list[dict[str, Any]] = field(default_factory=list)
 
 
 def apple_time_to_datetime(raw_value: Optional[int]) -> datetime:
@@ -243,6 +245,63 @@ def open_chat_db() -> Optional[sqlite3.Connection]:
     except sqlite3.Error:
         logger.exception("Unable to open Messages database.")
         return None
+
+
+def _normalize_attachment_filename(raw_filename: Any) -> str | None:
+    if not isinstance(raw_filename, str) or not raw_filename.strip():
+        return None
+
+    value = raw_filename.strip()
+    if value.startswith("file://"):
+        parsed = urlparse(value)
+        value = unquote(parsed.path)
+
+    return str(Path(value).expanduser())
+
+
+def _fetch_attachments_for_messages(
+    connection: sqlite3.Connection,
+    rowids: list[int],
+) -> dict[int, list[dict[str, Any]]]:
+    if not rowids:
+        return {}
+
+    placeholders = ",".join("?" for _ in rowids)
+    cursor = connection.execute(
+        f"""
+        SELECT
+            maj.message_id AS message_id,
+            attachment.filename AS filename,
+            COALESCE(attachment.mime_type, '') AS mime_type,
+            COALESCE(attachment.uti, '') AS uti,
+            attachment.total_bytes AS total_bytes
+        FROM message_attachment_join maj
+        JOIN attachment ON attachment.ROWID = maj.attachment_id
+        WHERE maj.message_id IN ({placeholders})
+        ORDER BY maj.message_id ASC, attachment.ROWID ASC
+        """,
+        tuple(rowids),
+    )
+
+    attachments_by_message: dict[int, list[dict[str, Any]]] = {}
+    for row in cursor.fetchall():
+        path = _normalize_attachment_filename(row["filename"])
+        if not path:
+            continue
+
+        message_id = int(row["message_id"])
+        raw_total_bytes = row["total_bytes"]
+        total_bytes = int(raw_total_bytes) if raw_total_bytes is not None else None
+        attachments_by_message.setdefault(message_id, []).append(
+            {
+                "path": path,
+                "mime_type": row["mime_type"] or None,
+                "uti": row["uti"] or None,
+                "total_bytes": total_bytes,
+            }
+        )
+
+    return attachments_by_message
 
 
 class IMessagesPoller:
@@ -358,6 +417,10 @@ class IMessagesPoller:
                     (self._last_rowid, *params),
                 )
                 rows = cursor.fetchall()
+                attachments_by_message = _fetch_attachments_for_messages(
+                    conn,
+                    [int(row["rowid"]) for row in rows],
+                )
         except sqlite3.Error:
             logger.exception("Failed to read from Messages database.")
             return []
@@ -384,6 +447,7 @@ class IMessagesPoller:
                     conversation=conversation,
                     is_group=is_group,
                     is_from_me=is_from_me,
+                    attachments=attachments_by_message.get(rowid, []),
                 )
             )
         return messages
@@ -467,7 +531,7 @@ def _make_message_handler(
             )
 
         source = config.contact_filter or contact_label
-        if not message.text:
+        if not message.text and not message.attachments:
             logger.info("Ignoring empty message from %s.", source)
             return
         if _is_recent_outbound_echo(message):
@@ -497,6 +561,7 @@ def _make_message_handler(
                 "is_group": message.is_group,
                 "contact_label": contact_label,
                 "source": source,
+                "attachments": message.attachments,
             }
         )
 

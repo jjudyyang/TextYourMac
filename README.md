@@ -1,30 +1,42 @@
 # TextYourMac: Mac-use AI Voice Agents
 
-Send your computer 
-Control your Mac with AI voice Agents, via:
+Control your entire Mac with AI voice agents, via:
 
-1. **Text**: Text your Mac about anything related to your laptop, it start a session and share screen. Then, talk naturally to instruct any computer-related task.
+1. **Text**: Text your Mac about anything related to your laptop. It starts a session and can share screen context so you can talk naturally through computer tasks.
+2. **Talk**: Send any other prompt and TextYourMac will fulfill your task.
+3. **Organize with Notion**: Send text, links, images, or documents to be organized in your Notion workspace.
+4. **Set workflows with Emoji Alias**: Configure emoji shortcuts for workflows, like your terminal aliases. Example: `🚲`.
 
-2. **Talk**: Text any other prompt, it will fulfill your task
+🏆 **1st Place Grand Prize** at Cal Hacks 12.0 - [Devpost](https://devpost.com/software/facetime-macos-ai-agent)
+- Dylan Lu, Calvin Lu, Davyn Paringkoan
 
-3. **Organize with Notion**: Send images, links, PDFs all to be organized in your Notion workspace with 
+## FaceTime Demo
 
-4. **Set workflows with Emoji Alias**: like your terminal, configure emojis to run workflows. ie "🚲"
+<a href="https://www.youtube.com/watch?v=zN96RdE0OSg" target="_blank">
+  <picture>
+    <img src="https://img.youtube.com/vi/zN96RdE0OSg/maxresdefault.jpg" alt="Project Demo (YouTube)" />
+  </picture>
+</a>
 
-Project: TextYourMac
+> Click the image to watch the full demo on YouTube.
 
+## iMessage Demo
+
+https://github.com/user-attachments/assets/77a8fe7f-ca2f-4002-9a24-dcf0cfffc0de
 
 ## Overview
 
-The project is organized into three folders
+The project is organized into three folders:
 
 1. `Agent-S` — Desktop Operator, our fork of the current SoTA computer-use agent framework. [Original Repo](https://github.com/simular-ai/Agent-S)
 2. `backend` - Flask server to handle iMessage/FaceTime and generate voice transcriptions and replies
 3. `frontend` — UI to prompt and view current actions of Desktop Operator
 
+![TextYourMac System Diagram](docs/diagram.png)
 
 ## Quick Start
-All you need is a single LLM key. Export `OPENAI_API_KEY` (or swap in the key for your preferred provider) and you’re ready.
+
+All you need is a single LLM key. Export `OPENAI_API_KEY` or swap in the key for your preferred provider and you are ready.
 
 **1. Install dependencies**
 
@@ -106,9 +118,9 @@ Note: The UI Grounding endpoint is no longer live. However, this is not needed u
 #### 1. Seamless Remote Control
 
 Why download clunky remote desktop apps when you can simply **FaceTime your Mac**?  
-TextYourMac lets you call or message your computer directly through **native Apple interfaces** — no extra setup, no third-party tools, just the simplicity of FaceTime and iMessage.
+TextYourMac lets you call or message your computer directly through **native Apple interfaces** - no extra setup, no third-party tools, just the simplicity of FaceTime and iMessage.
 
 #### 2. Human-Level Intelligence
 
-Powered by our extended **Desktop Operator** framework, TextYourMac achieves **state-of-the-art (OSWorld-verified)** performance on common computer-use tasks — surpassing existing systems like OpenAI or Anthropic’s Computer-Use Agents.  
+Powered by our extended **Desktop Operator** framework, TextYourMac achieves **state-of-the-art (OSWorld-verified)** performance on common computer-use tasks - surpassing existing systems like OpenAI or Anthropic's Computer-Use Agents.  
 We bring **human-level computer interaction** to everyone, accessible from anywhere in the world.

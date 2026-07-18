@@ -65,6 +65,55 @@ def create_structured_response(
 ) -> dict[str, Any]:
     model = os.getenv("OPENAI_CALENDAR_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini"))
 
+    return _create_structured_response(
+        instructions=instructions,
+        input_payload=user_text,
+        schema_name=schema_name,
+        schema=schema,
+        model=model,
+        max_output_tokens=300,
+    )
+
+
+def create_multimodal_structured_response(
+    *,
+    instructions: str,
+    user_text: str,
+    image_urls: list[str],
+    schema_name: str,
+    schema: dict[str, Any],
+) -> dict[str, Any]:
+    model = os.getenv("OPENAI_MEDIA_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini"))
+    content: list[dict[str, Any]] = [{"type": "input_text", "text": user_text}]
+    for image_url in image_urls:
+        content.append(
+            {
+                "type": "input_image",
+                "image_url": image_url,
+                "detail": "auto",
+            }
+        )
+
+    return _create_structured_response(
+        instructions=instructions,
+        input_payload=[{"role": "user", "content": content}],
+        schema_name=schema_name,
+        schema=schema,
+        model=model,
+        max_output_tokens=800,
+    )
+
+
+def _create_structured_response(
+    *,
+    instructions: str,
+    input_payload: Any,
+    schema_name: str,
+    schema: dict[str, Any],
+    model: str,
+    max_output_tokens: int,
+) -> dict[str, Any]:
+
     response = requests.post(
         OPENAI_RESPONSES_URL,
         headers={
@@ -74,8 +123,8 @@ def create_structured_response(
         json={
             "model": model,
             "instructions": instructions,
-            "input": user_text,
-            "max_output_tokens": 300,
+            "input": input_payload,
+            "max_output_tokens": max_output_tokens,
             "text": {
                 "format": {
                     "type": "json_schema",

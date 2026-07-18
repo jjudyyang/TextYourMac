@@ -184,7 +184,67 @@ class IMessageRoutesTest(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         payload = response.get_json()
         self.assertFalse(payload["ok"])
-        self.assertEqual(payload["error"], "text is required")
+        self.assertEqual(payload["error"], "text or attachments are required")
+
+    @patch.dict(os.environ, {"IMESSAGE_REPLY_MODE": "none"})
+    @patch("app.imessage.service.prepare_command_context")
+    @patch("app.imessage.service.handle_query")
+    def test_new_imessage_passes_media_context_to_query(
+        self,
+        mock_handle_query,
+        mock_prepare_command_context,
+    ):
+        mock_prepare_command_context.return_value = Mock(
+            query_text=(
+                "User asked: add this event to my calendar\n\n"
+                "Extracted event fields:\n"
+                "Title: Summer Networking Night\n"
+                "Date: 2026-07-24\n"
+                "Start time: 18:00"
+            ),
+            content=None,
+            content_items=[
+                {
+                    "type": "image",
+                    "path": "/tmp/poster.jpg",
+                    "mime_type": "image/jpeg",
+                    "extracted": {"kind": "event_poster"},
+                    "error": None,
+                }
+            ],
+            tool_hints=["calendar"],
+        )
+        mock_handle_query.return_value = {
+            "ok": True,
+            "intent": "calendar_create_event_confirmation",
+            "answer": "Create Summer Networking Night?",
+        }
+
+        response = self.client.post(
+            "/api/new_imessage",
+            json={
+                "trace_id": "imsg-media",
+                "rowid": 987,
+                "text": "add this event to my calendar",
+                "phone_number": "+15551234567",
+                "attachments": [
+                    {
+                        "path": "/tmp/poster.jpg",
+                        "mime_type": "image/jpeg",
+                    }
+                ],
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        mock_prepare_command_context.assert_called_once()
+        mock_handle_query.assert_called_once_with(
+            mock_prepare_command_context.return_value.query_text,
+            content=None,
+            sender_id="+15551234567",
+            content_items=mock_prepare_command_context.return_value.content_items,
+            tool_hints=["calendar"],
+        )
 
 
 if __name__ == "__main__":

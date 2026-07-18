@@ -49,6 +49,21 @@ For fuzzy prompts such as "add this to my backend notes in Notion", configure:
 
 ```bash
 OPENAI_API_KEY=...
+```
+
+Then run the one-time local OAuth helper:
+
+```bash
+uv run python scripts/notion/mcp_auth.py
+```
+
+This opens Notion in your browser, saves `notion-mcp-token.json` at the repo
+root, and the backend refreshes that token automatically when it expires.
+
+If you already have a Notion MCP bearer token and want to bypass the saved
+OAuth token file, you can still set:
+
+```bash
 NOTION_MCP_ACCESS_TOKEN=...
 ```
 
@@ -57,6 +72,7 @@ Optional settings:
 ```bash
 OPENAI_NOTION_MODEL=gpt-5-mini
 NOTION_MCP_SERVER_URL=https://mcp.notion.com/mcp
+NOTION_MCP_TOKEN_PATH=/absolute/path/to/notion-mcp-token.json
 NOTION_MCP_REQUIRE_APPROVAL=never
 NOTION_MCP_ALLOWED_TOOLS=search,fetch,notion-create-pages,notion-update-page,notion-get-async-task
 ```

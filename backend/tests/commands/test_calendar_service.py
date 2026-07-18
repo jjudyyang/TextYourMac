@@ -195,6 +195,35 @@ class CalendarServiceTest(unittest.TestCase):
         self.assertEqual(result["intent"], "calendar_create_event_cancelled")
         mock_create_event.assert_not_called()
 
+    def test_create_event_from_extracted_poster_context(self):
+        result = answer_calendar_query(
+            "\n\n".join(
+                [
+                    "User asked: add this event to my calendar",
+                    "Attached image appears to be an event poster.",
+                    "Extracted event fields:",
+                    "Title: Summer Networking Night",
+                    "Date: 2026-07-24",
+                    "Start time: 18:00",
+                    "End time: unknown",
+                    "Duration minutes: unknown",
+                    "Location: Toronto Reference Library",
+                    "Confidence: medium",
+                ]
+            ),
+            sender_id="poster-user",
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["intent"], "calendar_create_event_confirmation")
+        self.assertEqual(result["data"]["draft"]["title"], "Summer Networking Night")
+        self.assertEqual(result["data"]["draft"]["date"], "2026-07-24")
+        self.assertEqual(result["data"]["draft"]["start_time"], "18:00")
+        self.assertEqual(
+            result["data"]["draft"]["location"],
+            "Toronto Reference Library",
+        )
+
     @patch("app.commands.calendar.service.parse_calendar_action")
     def test_unsupported_calendar_query(self, mock_parse_action):
         mock_parse_action.return_value = {
