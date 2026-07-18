@@ -37,9 +37,28 @@ def supported_queries():
                 "status": "real",
             },
             {
-                "intent": "calendar_two_weeks",
+                "intent": "calendar_next_event",
+                "text": "When is my next event?",
+                "status": "real",
+                "provider": "google_calendar",
+            },
+            {
+                "intent": "calendar_count_events",
+                "text": "How many meetings do I have tomorrow?",
+                "status": "real",
+                "provider": "google_calendar",
+            },
+            {
+                "intent": "calendar_count_events",
+                "text": "How many meetings do I have this month?",
+                "status": "real",
+                "provider": "google_calendar",
+            },
+            {
+                "intent": "calendar_list_events",
                 "text": "What is on my calendar two weeks from now?",
-                "status": "fake",
+                "status": "real",
+                "provider": "google_calendar",
             },
             {
                 "intent": "create_notion_page",

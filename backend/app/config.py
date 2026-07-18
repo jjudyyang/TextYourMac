@@ -29,6 +29,7 @@ def normalize_host(host: str) -> str:
 
 LOG_LEVEL = os.getenv("BACKEND_LOG_LEVEL", "INFO").upper()
 HTTP_TIMEOUT = float(os.getenv("BACKEND_HTTP_TIMEOUT", "60"))
+IMESSAGE_REPLY_MODE = os.getenv("IMESSAGE_REPLY_MODE", "none").strip().lower()
 
 AGENT_HOST = os.environ["AGENT_HOST"]
 AGENT_PORT = os.environ["AGENT_PORT"]

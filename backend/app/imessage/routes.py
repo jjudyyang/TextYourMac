@@ -1,4 +1,4 @@
-"""iMessage API routes and request shaping."""
+"""iMessage API routes."""
 
 from __future__ import annotations
 
@@ -8,40 +8,21 @@ from typing import Any, Dict, Optional
 
 from flask import Blueprint, jsonify, request
 
-from app.agent.client import agent_s_client
-from app.common.http import forward_response, safe_post, text_preview, trace_id_from_payload
+from app.common.http import (
+    forward_response,
+    safe_post,
+    text_preview,
+    trace_id_from_payload,
+)
 from app.imessage.client import imessage_bridge_client
+from app.imessage.service import (
+    IMessagePayloadError,
+    get_latest_imessage_status,
+    process_incoming_imessage,
+)
 
 
 imessage_bp = Blueprint("imessage", __name__)
-_last_requester_phone: Optional[str] = None
-
-
-def record_requester_phone(phone_number: Any) -> None:
-    global _last_requester_phone
-    if isinstance(phone_number, str) and phone_number.strip():
-        _last_requester_phone = phone_number.strip()
-
-
-def get_last_requester_phone() -> Optional[str]:
-    return _last_requester_phone
-
-
-def build_prompt_from_imessage(payload: Dict[str, Any]) -> str:
-    phone_number = payload.get("phone_number")
-    message_text = payload.get("text")
-    if message_text is None:
-        message_text = ""
-    elif not isinstance(message_text, str):
-        message_text = str(message_text)
-
-    if isinstance(phone_number, str) and phone_number.strip():
-        prompt_body = message_text.strip()
-        if prompt_body:
-            return f"Message from {phone_number.strip()}:\n{prompt_body}"
-        return f"Message from {phone_number.strip()}."
-
-    return message_text
 
 
 @imessage_bp.route("/api/send_imessage", methods=["POST"])
@@ -94,39 +75,27 @@ def send_imessage_endpoint() -> Any:
 @imessage_bp.route("/api/new_imessage", methods=["POST"])
 def new_imessage() -> Any:
     payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "JSON object is required"}), 400
+
     trace_id = trace_id_from_payload(payload)
     logging.info(
         "[TRACE %s] iMessage arrived rowid=%s source=%s chars=%d preview=%r",
         trace_id,
         payload.get("rowid"),
-        payload.get("source") or payload.get("contact_label") or payload.get("phone_number"),
+        payload.get("source")
+        or payload.get("contact_label")
+        or payload.get("phone_number"),
         len(str(payload.get("text") or "")),
         text_preview(payload.get("text")),
     )
 
-    record_requester_phone(payload.get("phone_number"))
-    prompt = build_prompt_from_imessage(payload)
+    try:
+        return jsonify(process_incoming_imessage(payload)), 200
+    except IMessagePayloadError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
 
-    metadata = {k: v for k, v in payload.items() if k != "text"}
-    metadata["trace_id"] = trace_id
-    forward_payload: Dict[str, Any] = {
-        "prompt": prompt,
-        "metadata": metadata,
-    }
-    logging.info(
-        "[TRACE %s] -> Desktop Operator /api/chat prompt_chars=%d metadata_keys=%s",
-        trace_id,
-        len(prompt),
-        sorted(metadata.keys()),
-    )
-    response = safe_post(agent_s_client, "/api/chat", forward_payload)
-    if response is None:
-        logging.warning("[TRACE %s] Desktop Operator chat forward failed", trace_id)
-        return jsonify({"status": "queued", "agent_forwarded": False}), 202
 
-    logging.info(
-        "[TRACE %s] <- Desktop Operator /api/chat status=%s",
-        trace_id,
-        response.status_code,
-    )
-    return forward_response(response)
+@imessage_bp.route("/api/imessage/status", methods=["GET"])
+def imessage_status() -> Any:
+    return jsonify(get_latest_imessage_status()), 200

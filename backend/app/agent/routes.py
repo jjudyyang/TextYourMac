@@ -17,7 +17,7 @@ from app.audio import fish_client as audio
 from app.audio.playback import play_audio_bytes, synthesize_speech_payload
 from app.common.http import forward_response, safe_post, text_preview, trace_id_from_payload
 from app.imessage.client import imessage_bridge_client
-from app.imessage.routes import get_last_requester_phone
+from app.imessage.service import get_last_requester_phone
 
 
 agent_bp = Blueprint("agent", __name__)

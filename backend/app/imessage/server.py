@@ -16,6 +16,7 @@ import subprocess
 import threading
 import time
 import uuid
+from collections import deque
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -36,6 +37,16 @@ DEFAULT_LOG_LEVEL = "INFO"
 ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 DEFAULT_CONTACT = os.getenv("IMESSAGE_CONTACT_FILTER") or None
+TRUE_VALUES = {"1", "true", "yes", "on"}
+IMESSAGE_ALLOW_ALL_CONTACTS = (
+    os.getenv("IMESSAGE_ALLOW_ALL_CONTACTS", "false").lower() in TRUE_VALUES
+)
+DEFAULT_INCLUDE_FROM_ME = (
+    os.getenv("IMESSAGE_INCLUDE_FROM_ME", "false").lower() in TRUE_VALUES
+)
+OUTBOUND_IGNORE_WINDOW_SECONDS = float(
+    os.getenv("IMESSAGE_OUTBOUND_IGNORE_SECONDS", "120")
+)
 
 BACKEND_TIMEOUT = 30
 
@@ -50,10 +61,38 @@ BACKEND_BASE_URL = os.getenv(
 
 logger = logging.getLogger(__name__)
 app = Flask(__name__)
+_recent_outbound_messages: deque[tuple[str, datetime]] = deque(maxlen=50)
+_recent_outbound_lock = threading.Lock()
 
 
 class IMessageSendError(RuntimeError):
     """Raised when an outbound iMessage cannot be delivered."""
+
+
+def digits_only(value: str) -> str:
+    return "".join(char for char in value if char.isdigit())
+
+
+def _record_outbound_text(text: str) -> None:
+    if not text.strip():
+        return
+    with _recent_outbound_lock:
+        _recent_outbound_messages.append((text.strip(), datetime.now(timezone.utc)))
+
+
+def _recently_sent_outbound_text(text: str) -> bool:
+    candidate = text.strip()
+    if not candidate:
+        return False
+
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=OUTBOUND_IGNORE_WINDOW_SECONDS)
+    with _recent_outbound_lock:
+        while _recent_outbound_messages and _recent_outbound_messages[0][1] < cutoff:
+            _recent_outbound_messages.popleft()
+        return any(
+            sent_text == candidate for sent_text, _ in _recent_outbound_messages
+        )
 
 
 def _ensure_in_pictures(path: Path) -> Path:
@@ -65,7 +104,10 @@ def _ensure_in_pictures(path: Path) -> Path:
     try:
         PICTURES_DIR.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        logger.exception("Failed to ensure Pictures directory exists at %s", PICTURES_DIR)
+        logger.exception(
+            "Failed to ensure Pictures directory exists at %s",
+            PICTURES_DIR,
+        )
         raise IMessageSendError("Unable to prepare the Pictures directory.") from exc
 
     try:
@@ -83,12 +125,19 @@ def _ensure_in_pictures(path: Path) -> Path:
 
     destination = pictures_resolved / source_resolved.name
     if destination.exists():
-        destination = pictures_resolved / f"{source_resolved.stem}_{uuid.uuid4().hex}{source_resolved.suffix}"
+        destination = (
+            pictures_resolved
+            / f"{source_resolved.stem}_{uuid.uuid4().hex}{source_resolved.suffix}"
+        )
 
     try:
         moved_path = Path(shutil.move(str(source_resolved), str(destination)))
     except OSError as exc:
-        logger.exception("Failed to move attachment %s into %s", source_resolved, pictures_resolved)
+        logger.exception(
+            "Failed to move attachment %s into %s",
+            source_resolved,
+            pictures_resolved,
+        )
         raise IMessageSendError("Unable to move attachment into the Pictures folder.") from exc
 
     return moved_path.resolve()
@@ -148,6 +197,8 @@ def send_imessage(
         len(attachment_paths),
     )
 
+    _record_outbound_text(message_body)
+
     try:
         subprocess.run(command, check=True)
     except FileNotFoundError as exc:
@@ -171,6 +222,7 @@ class IncomingMessage:
     phone_number: str
     conversation: str
     is_group: bool
+    is_from_me: bool
 
 
 def apple_time_to_datetime(raw_value: Optional[int]) -> datetime:
@@ -196,30 +248,61 @@ def open_chat_db() -> Optional[sqlite3.Connection]:
 class IMessagesPoller:
     """Poll the Messages database for new inbound messages."""
 
-    def __init__(self, contact_name: Optional[str], interval: float) -> None:
+    def __init__(
+        self,
+        contact_name: Optional[str],
+        interval: float,
+        include_from_me: bool = False,
+    ) -> None:
         self.contact_name = contact_name
         self.interval = interval
+        self.include_from_me = include_from_me
         self._last_rowid = self._latest_rowid_for_contact()
 
     def _contact_filter_clause(self) -> tuple[str, tuple]:
         if not self.contact_name:
             return "", ()
+        contact_digits = digits_only(self.contact_name)
         return (
             """
             AND (
                 chat.display_name = ?
                 OR chat.guid = ?
                 OR COALESCE(handle.id, '') = ?
+                OR REPLACE(
+                    REPLACE(
+                        REPLACE(
+                            REPLACE(
+                                REPLACE(COALESCE(handle.id, ''), '+', ''),
+                                '-', ''
+                            ),
+                            ' ', ''
+                        ),
+                        '(', ''
+                    ),
+                    ')', ''
+                ) = ?
             )
             """,
-            (self.contact_name, self.contact_name, self.contact_name),
+            (
+                self.contact_name,
+                self.contact_name,
+                self.contact_name,
+                contact_digits,
+            ),
         )
+
+    def _sender_filter_clause(self) -> str:
+        if self.include_from_me:
+            return ""
+        return "AND message.is_from_me = 0"
 
     def _latest_rowid_for_contact(self) -> int:
         connection = open_chat_db()
         if connection is None:
             return 0
         filter_clause, params = self._contact_filter_clause()
+        sender_clause = self._sender_filter_clause()
         with closing(connection) as conn:
             cursor = conn.execute(
                 f"""
@@ -228,7 +311,8 @@ class IMessagesPoller:
                 JOIN chat_message_join cmj ON cmj.message_id = message.ROWID
                 JOIN chat ON chat.ROWID = cmj.chat_id
                 LEFT JOIN handle ON handle.ROWID = message.handle_id
-                WHERE message.is_from_me = 0
+                WHERE 1 = 1
+                {sender_clause}
                 {filter_clause}
                 """,
                 params,
@@ -245,6 +329,7 @@ class IMessagesPoller:
             with closing(connection) as conn:
                 conn.row_factory = sqlite3.Row
                 filter_clause, params = self._contact_filter_clause()
+                sender_clause = self._sender_filter_clause()
                 cursor = conn.execute(
                     f"""
                     SELECT DISTINCT
@@ -253,14 +338,20 @@ class IMessagesPoller:
                         message.date AS message_date,
                         COALESCE(chat.display_name, '') AS display_name,
                         COALESCE(handle.id, '') AS phone_number,
-                        COALESCE(chat.display_name, handle.id, chat.guid, 'Unknown') AS conversation,
-                        (SELECT COUNT(*) FROM chat_handle_join chj WHERE chj.chat_id = chat.ROWID) > 1 AS is_group
+                        COALESCE(
+                            chat.display_name,
+                            handle.id,
+                            chat.guid,
+                            'Unknown'
+                        ) AS conversation,
+                        (SELECT COUNT(*) FROM chat_handle_join chj WHERE chj.chat_id = chat.ROWID) > 1 AS is_group,
+                        message.is_from_me AS is_from_me
                     FROM message
                     JOIN chat_message_join cmj ON cmj.message_id = message.ROWID
                     JOIN chat ON chat.ROWID = cmj.chat_id
                     LEFT JOIN handle ON handle.ROWID = message.handle_id
-                    WHERE message.is_from_me = 0
-                    AND message.ROWID > ?
+                    WHERE message.ROWID > ?
+                    {sender_clause}
                     {filter_clause}
                     ORDER BY message.ROWID ASC
                     """,
@@ -273,13 +364,16 @@ class IMessagesPoller:
 
         messages = []
         for row in rows:
-            rowid = int(row["rowid"]) 
+            rowid = int(row["rowid"])
             text = row["text"] or ""
             received_at = apple_time_to_datetime(row["message_date"])
             display_name = row["display_name"] or ""
             phone_number = row["phone_number"] or ""
             conversation = row["conversation"] or "Unknown"
             is_group = bool(row["is_group"]) if "is_group" in row.keys() else False
+            is_from_me = (
+                bool(row["is_from_me"]) if "is_from_me" in row.keys() else False
+            )
             messages.append(
                 IncomingMessage(
                     rowid=rowid,
@@ -289,6 +383,7 @@ class IMessagesPoller:
                     phone_number=phone_number,
                     conversation=conversation,
                     is_group=is_group,
+                    is_from_me=is_from_me,
                 )
             )
         return messages
@@ -299,6 +394,10 @@ class IMessagesPoller:
         logger.info(border)
         logger.info("IMESSAGE BRIDGE CONNECTED 𓇼 ⋆.˚ 𓆝⋆.˚ 𓇼")
         logger.info("Listening for contact: %s", contact_label)
+        logger.info(
+            "Including messages from this Mac/account: %s",
+            self.include_from_me,
+        )
         logger.info("Starting from Messages rowid: %s", self._last_rowid)
         logger.info("Forwarding commands to: %s", BACKEND_BASE_URL)
         logger.info(border)
@@ -312,7 +411,11 @@ class IMessagesPoller:
 class BackendClient:
     """HTTP client for delivering iMessage payloads to the backend server."""
 
-    def __init__(self, base_url: str, session: Optional[requests.Session] = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        session: Optional[requests.Session] = None,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.session = session or requests.Session()
 
@@ -338,6 +441,7 @@ class BridgeConfig:
     backend_base_url: str
     contact_filter: Optional[str]
     poll_interval: float
+    include_from_me: bool
     listen_host: str
     listen_port: int
     log_level: str
@@ -348,18 +452,30 @@ backend_client: Optional[BackendClient] = None
 poller_thread: Optional[threading.Thread] = None
 
 
-def _make_message_handler(config: BridgeConfig, client: BackendClient) -> Callable[[IncomingMessage], None]:
+def _make_message_handler(
+    config: BridgeConfig,
+    client: BackendClient,
+) -> Callable[[IncomingMessage], None]:
     def handle_message(message: IncomingMessage) -> None:
         if message.is_group:
             group_name = message.display_name or message.conversation
             sender = message.phone_number or "Unknown"
             contact_label = f"{group_name} — {sender}"
         else:
-            contact_label = message.display_name or message.phone_number or message.conversation
+            contact_label = (
+                message.display_name or message.phone_number or message.conversation
+            )
 
         source = config.contact_filter or contact_label
         if not message.text:
             logger.info("Ignoring empty message from %s.", source)
+            return
+        if _is_recent_outbound_echo(message):
+            logger.info(
+                "Ignoring TextYourMac outbound reply echo rowid=%s from %s.",
+                message.rowid,
+                source,
+            )
             return
 
         trace_id = f"imsg-{message.rowid}"
@@ -387,8 +503,16 @@ def _make_message_handler(config: BridgeConfig, client: BackendClient) -> Callab
     return handle_message
 
 
+def _is_recent_outbound_echo(message: IncomingMessage) -> bool:
+    return _recently_sent_outbound_text(message.text)
+
+
 def _run_poller_loop(config: BridgeConfig, client: BackendClient) -> None:
-    poller = IMessagesPoller(config.contact_filter, config.poll_interval)
+    poller = IMessagesPoller(
+        config.contact_filter,
+        config.poll_interval,
+        include_from_me=config.include_from_me,
+    )
     handler = _make_message_handler(config, client)
     poller.run_forever(handler)
 
@@ -474,6 +598,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Polling interval in seconds (default: %(default)s).",
     )
     parser.add_argument(
+        "--include-from-me",
+        action="store_true",
+        default=DEFAULT_INCLUDE_FROM_ME,
+        help=(
+            "Also process messages that macOS marks as sent from this account. "
+            "Useful when texting yourself from your own Apple ID."
+        ),
+    )
+    parser.add_argument(
         "--listen-host",
         default=IMESSAGE_BRIDGE_HOST,
         help="Host interface for the bridge HTTP server (default: %(default)s).",
@@ -496,12 +629,19 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if not args.contact and not IMESSAGE_ALLOW_ALL_CONTACTS:
+        parser.error(
+            "Set IMESSAGE_CONTACT_FILTER, pass --contact, or set "
+            "IMESSAGE_ALLOW_ALL_CONTACTS=true to poll every incoming iMessage."
+        )
+
     _configure_logging(args.log_level)
 
     config = BridgeConfig(
         backend_base_url=args.backend_base_url.rstrip("/"),
         contact_filter=args.contact,
         poll_interval=args.interval,
+        include_from_me=args.include_from_me,
         listen_host=args.listen_host,
         listen_port=args.listen_port,
         log_level=args.log_level,

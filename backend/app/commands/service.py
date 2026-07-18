@@ -1,4 +1,8 @@
-from app.commands.calendar_client import get_events_two_weeks_from_now
+from app.commands.calendar.service import (
+    CalendarUnsupportedQuery,
+    answer_calendar_query,
+    looks_like_calendar_query,
+)
 from app.commands.local_system import count_tmux_processes
 from app.commands.notion_client import NotionError, create_page_from_content
 
@@ -19,23 +23,11 @@ def handle_query(text: str, content: str | None = None):
             "data": data,
         }
 
-    if normalized == "what is on my calendar two weeks from now?":
-        data = get_events_two_weeks_from_now()
-
-        if not data["events"]:
-            return {
-                "ok": True,
-                "intent": "calendar_two_weeks",
-                "answer": f"You have nothing on your calendar on {data['date']}.",
-                "data": data,
-            }
-
-        return {
-            "ok": True,
-            "intent": "calendar_two_weeks",
-            "answer": f"You have {len(data['events'])} events on {data['date']}.",
-            "data": data,
-        }
+    if looks_like_calendar_query(text):
+        try:
+            return answer_calendar_query(text)
+        except CalendarUnsupportedQuery:
+            pass
 
     if normalized == "create a notion page from this supplied content.":
         if not content or not content.strip():
