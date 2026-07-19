@@ -4,6 +4,10 @@ from typing import Any
 
 import requests
 
+from app.env import load_backend_env
+
+
+load_backend_env()
 
 NOTION_API_URL = "https://api.notion.com/v1/pages"
 NOTION_VERSION = os.getenv("NOTION_VERSION", "2026-03-11")
@@ -62,10 +66,10 @@ def _content_blocks(content: str) -> list[dict[str, Any]]:
     ]
 
 
-def create_page_from_content(content: str):
+def create_page_from_content(content: str, *, title: str | None = None):
     notion_token = _required_env("NOTION_TOKEN")
     parent_page_id = _required_env("NOTION_PARENT_PAGE_ID")
-    title = _title_from_content(content)
+    title = _clean_title(title) or _title_from_content(content)
 
     payload = {
         "parent": {
@@ -111,3 +115,9 @@ def create_page_from_content(content: str):
         "fake": False,
         "page_id": body.get("id"),
     }
+
+
+def _clean_title(value: str | None) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value.strip()[:80]

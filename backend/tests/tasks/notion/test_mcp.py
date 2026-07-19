@@ -53,6 +53,7 @@ class NotionMcpTest(unittest.TestCase):
             "OPENAI_API_KEY": "sk-test",
             "NOTION_MCP_ACCESS_TOKEN": "notion-oauth-token",
             "OPENAI_NOTION_MODEL": "gpt-test",
+            "USER_CURRENT_LOCATION": "Bahen Centre, University of Toronto",
         },
         clear=True,
     )
@@ -89,6 +90,8 @@ class NotionMcpTest(unittest.TestCase):
         self.assertEqual(payload["model"], "gpt-test")
         self.assertFalse(payload["store"])
         self.assertIn("Ship the fuzzy task loop first.", payload["input"])
+        self.assertIn("Configured user context", payload["input"])
+        self.assertIn("Bahen Centre", payload["input"])
 
         notion_tool = payload["tools"][0]
         self.assertEqual(notion_tool["type"], "mcp")
@@ -96,6 +99,7 @@ class NotionMcpTest(unittest.TestCase):
         self.assertEqual(notion_tool["authorization"], "notion-oauth-token")
         self.assertIn("search", notion_tool["allowed_tools"])
         self.assertIn("notion-update-page", notion_tool["allowed_tools"])
+        self.assertEqual(payload["tools"][1]["type"], "web_search")
 
     @patch("app.tasks.notion.mcp.requests.post")
     def test_expired_saved_token_refreshes_before_openai_call(self, mock_post):

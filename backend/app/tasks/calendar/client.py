@@ -8,6 +8,10 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from app.env import load_backend_env
+
+
+load_backend_env()
 
 GOOGLE_EVENTS_URL = (
     "https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events"
@@ -257,6 +261,7 @@ def create_event(
     end: datetime,
     location: str | None = None,
     description: str | None = None,
+    attendees: list[str] | None = None,
 ) -> dict[str, Any]:
     _ensure_write_scope()
 
@@ -276,11 +281,18 @@ def create_event(
         event_body["location"] = location
     if description:
         event_body["description"] = description
+    clean_attendees = [
+        {"email": attendee.strip()}
+        for attendee in attendees or []
+        if isinstance(attendee, str) and attendee.strip()
+    ]
+    if clean_attendees:
+        event_body["attendees"] = clean_attendees
 
     response = requests.post(
         GOOGLE_EVENTS_URL.format(calendar_id=quote(_calendar_id(), safe="")),
         headers={"Authorization": f"Bearer {_access_token()}"},
-        params={"sendUpdates": "none"},
+        params={"sendUpdates": "all" if clean_attendees else "none"},
         json=event_body,
         timeout=30,
     )

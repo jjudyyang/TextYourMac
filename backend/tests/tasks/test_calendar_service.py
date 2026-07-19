@@ -135,7 +135,7 @@ class CalendarServiceTest(unittest.TestCase):
         self.assertEqual(action["end_date"], "2026-08-01")
         self.assertEqual(action["period_label"], "July 2026")
 
-    def test_create_meeting_with_missing_time_asks_followup(self):
+    def test_create_meeting_with_missing_time_states_needed_field(self):
         result = answer_calendar_query(
             "Create a meeting with Alex tomorrow",
             sender_id="demo-user",
@@ -143,10 +143,11 @@ class CalendarServiceTest(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         self.assertEqual(result["intent"], "calendar_create_event_pending")
-        self.assertIn("What time", result["answer"])
+        self.assertIn("i need the start time", result["answer"])
+        self.assertNotIn("?", result["answer"])
         self.assertEqual(result["data"]["missing_fields"], ["start_time"])
 
-    def test_create_meeting_followup_time_asks_for_confirmation(self):
+    def test_create_meeting_followup_time_gives_confirmation_instruction(self):
         answer_calendar_query(
             "Create a meeting with Alex tomorrow",
             sender_id="demo-user",
@@ -156,7 +157,9 @@ class CalendarServiceTest(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         self.assertEqual(result["intent"], "calendar_create_event_confirmation")
-        self.assertIn("Reply yes", result["answer"])
+        self.assertIn("k or okay confirms", result["answer"])
+        self.assertIn("no cancels", result["answer"])
+        self.assertNotIn("?", result["answer"])
         self.assertTrue(result["data"]["awaiting_confirmation"])
 
     @patch("app.tasks.calendar.service.create_event")
@@ -174,7 +177,7 @@ class CalendarServiceTest(unittest.TestCase):
             sender_id="demo-user",
         )
 
-        result = answer_calendar_query("yes", sender_id="demo-user")
+        result = answer_calendar_query("k", sender_id="demo-user")
 
         self.assertEqual(first["intent"], "calendar_create_event_confirmation")
         self.assertTrue(result["ok"])
@@ -223,6 +226,82 @@ class CalendarServiceTest(unittest.TestCase):
             result["data"]["draft"]["location"],
             "Toronto Reference Library",
         )
+
+    @patch("app.tasks.calendar.service.get_events_for_day")
+    def test_costco_free_chunk_request_plans_event_without_asking_for_time(
+        self,
+        mock_get_events_for_day,
+    ):
+        mock_get_events_for_day.return_value = {
+            "date": "2026-07-20",
+            "events": [
+                {
+                    "title": "Morning class",
+                    "start": "9:00 AM",
+                    "end": "10:00 AM",
+                    "all_day": False,
+                }
+            ],
+        }
+
+        result = answer_calendar_query(
+            (
+                "I need to go to Costco tomorrow. Can you find me a chunk in my "
+                "calendar that is free and consider travel time on the ttc from "
+                "York keele campus. Add it to my calendar and name it: "
+                "KOSTCO\U0001f349\U0001f349\n\n"
+                "Also invite jessicayangyuxi4@gmail.com on the calendar"
+            ),
+            sender_id="jessica",
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["intent"], "calendar_create_event_confirmation")
+        draft = result["data"]["draft"]
+        self.assertEqual(draft["title"], "KOSTCO\U0001f349\U0001f349")
+        self.assertEqual(draft["date"], "2026-07-20")
+        self.assertEqual(draft["start_time"], "10:00")
+        self.assertEqual(draft["duration_minutes"], 180)
+        self.assertEqual(draft["location"], "Costco")
+        self.assertEqual(draft["attendees"], ["jessicayangyuxi4@gmail.com"])
+        self.assertIn("Travel time", draft["description"])
+        self.assertIn("k or okay confirms", result["answer"])
+        self.assertNotIn("i need a title", result["answer"])
+        self.assertNotIn("i need the start time", result["answer"])
+
+    @patch("app.tasks.calendar.service.create_event")
+    @patch("app.tasks.calendar.service.get_events_for_day")
+    def test_planned_event_confirmation_passes_attendees_and_description(
+        self,
+        mock_get_events_for_day,
+        mock_create_event,
+    ):
+        mock_get_events_for_day.return_value = {"date": "2026-07-20", "events": []}
+        mock_create_event.return_value = {
+            "id": "event-123",
+            "title": "KOSTCO",
+            "start": "9:00 AM",
+            "end": "12:00 PM",
+            "all_day": False,
+            "html_link": "https://calendar.example/event-123",
+        }
+
+        answer_calendar_query(
+            (
+                "I need to go to Costco tomorrow. Find me a free chunk in my "
+                "calendar and consider travel time. Add it to my calendar and "
+                "name it: KOSTCO\ninvite jessicayangyuxi4@gmail.com"
+            ),
+            sender_id="jessica",
+        )
+        result = answer_calendar_query("k", sender_id="jessica")
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["intent"], "calendar_create_event")
+        kwargs = mock_create_event.call_args.kwargs
+        self.assertEqual(kwargs["title"], "KOSTCO")
+        self.assertEqual(kwargs["attendees"], ["jessicayangyuxi4@gmail.com"])
+        self.assertIn("Original request", kwargs["description"])
 
     @patch("app.tasks.calendar.service.parse_calendar_action")
     def test_unsupported_calendar_query(self, mock_parse_action):

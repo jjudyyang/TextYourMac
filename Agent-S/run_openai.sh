@@ -1,4 +1,9 @@
-source .env
+if [ -f .env ]; then
+    source .env
+fi
+if [ -f ../.env ]; then
+    source ../.env
+fi
 uv run -m src.s3.app \
     --provider openai \
     --model gpt-5-nano \

@@ -335,3 +335,271 @@ button, input, select, textarea, .interactive {
   pointer-events: none;
   transition: opacity 0.3s ease;
 }
+
+.crt-shell {
+  color: #65ff91;
+  font-family: "VT323", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  letter-spacing: 0;
+  text-shadow:
+    0 0 3px #39ff6f,
+    0 0 10px rgba(57, 255, 111, 0.58);
+}
+
+.crt-command-bar,
+.crt-terminal {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(101, 255, 145, 0.5);
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(25, 80, 43, 0.42) 0%, rgba(3, 19, 9, 0.94) 48%, rgba(0, 3, 2, 0.98) 100%),
+    linear-gradient(180deg, rgba(104, 255, 150, 0.1), rgba(1, 8, 4, 0.2));
+  box-shadow:
+    0 0 0 1px rgba(217, 255, 214, 0.08),
+    0 16px 45px rgba(0, 0, 0, 0.46),
+    0 0 24px rgba(57, 255, 111, 0.24),
+    inset 0 0 32px rgba(101, 255, 145, 0.13),
+    inset 0 0 70px rgba(0, 0, 0, 0.58);
+}
+
+.crt-command-bar > *,
+.crt-terminal > * {
+  position: relative;
+  z-index: 12;
+}
+
+.crt-command-bar::before,
+.crt-terminal::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 2px,
+    rgba(0, 0, 0, 0.28) 3px,
+    rgba(0, 0, 0, 0.28) 4px
+  );
+  z-index: 10;
+}
+
+.crt-command-bar::after,
+.crt-terminal::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at center, rgba(141, 255, 173, 0.05), transparent 62%),
+    rgba(80, 255, 120, 0.025);
+  animation: crt-flicker 0.14s infinite alternate;
+  z-index: 11;
+}
+
+.crt-command-bar.draggable-area {
+  height: 42px;
+  min-height: 42px;
+  max-height: 42px;
+  border-radius: 8px;
+}
+
+.crt-command-bar:hover {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(34, 105, 56, 0.52) 0%, rgba(3, 19, 9, 0.96) 48%, rgba(0, 3, 2, 0.98) 100%),
+    linear-gradient(180deg, rgba(104, 255, 150, 0.14), rgba(1, 8, 4, 0.22));
+}
+
+.crt-command-bar.crt-live {
+  border-color: rgba(156, 255, 182, 0.78);
+  box-shadow:
+    0 0 0 1px rgba(217, 255, 214, 0.13),
+    0 16px 45px rgba(0, 0, 0, 0.46),
+    0 0 28px rgba(57, 255, 111, 0.36),
+    inset 0 0 38px rgba(101, 255, 145, 0.16),
+    inset 0 0 70px rgba(0, 0, 0, 0.58);
+}
+
+.crt-command-bar.crt-booting {
+  animation: crt-wake 1.5s ease-out forwards;
+}
+
+.crt-command-input {
+  caret-color: #d9ffd6;
+  letter-spacing: 0;
+}
+
+.crt-icon-button {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(101, 255, 145, 0.28);
+  border-radius: 6px;
+  background: rgba(101, 255, 145, 0.08);
+  color: rgba(217, 255, 214, 0.74);
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.crt-icon-button:hover:not(:disabled) {
+  border-color: rgba(217, 255, 214, 0.64);
+  background: rgba(101, 255, 145, 0.15);
+  color: #d9ffd6;
+}
+
+.crt-icon-button:disabled {
+  cursor: default;
+  opacity: 0.38;
+}
+
+.crt-stop-button:hover {
+  border-color: rgba(255, 138, 138, 0.72);
+  background: rgba(255, 138, 138, 0.13);
+  color: #ff8a8a;
+}
+
+.crt-terminal {
+  min-height: 238px;
+}
+
+.crt-screen-icon {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(101, 255, 145, 0.34);
+  border-radius: 7px;
+  background: rgba(101, 255, 145, 0.08);
+  color: #d9ffd6;
+}
+
+.crt-status-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  height: 24px;
+  border: 1px solid rgba(101, 255, 145, 0.24);
+  border-radius: 999px;
+  background: rgba(101, 255, 145, 0.07);
+  color: rgba(185, 255, 201, 0.72);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.crt-status-chip-live {
+  border-color: rgba(101, 255, 145, 0.58);
+  color: #d9ffd6;
+}
+
+.crt-log {
+  max-height: 292px;
+  min-height: 150px;
+  scrollbar-color: rgba(101, 255, 145, 0.5) transparent;
+}
+
+.crt-line {
+  display: grid;
+  grid-template-columns: 5rem 6rem minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: start;
+  padding: 0.18rem 0;
+  font-size: 18px;
+  line-height: 1.05;
+}
+
+.crt-thinking {
+  animation: crt-soft-pulse 1.1s ease-in-out infinite alternate;
+}
+
+.crt-cursor {
+  display: inline-block;
+  width: 0.55em;
+  height: 1em;
+  margin-left: 0.22em;
+  vertical-align: -0.12em;
+  background: #d9ffd6;
+  box-shadow: 0 0 8px rgba(217, 255, 214, 0.74);
+  animation: crt-cursor-blink 0.85s steps(2, start) infinite;
+}
+
+.crt-live-dot {
+  width: 0.52rem;
+  height: 0.52rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #65ff91;
+  box-shadow: 0 0 10px rgba(101, 255, 145, 0.86);
+  animation: crt-soft-pulse 0.9s ease-in-out infinite alternate;
+}
+
+.crt-live-dot-idle {
+  background: rgba(101, 255, 145, 0.45);
+  box-shadow: 0 0 8px rgba(101, 255, 145, 0.36);
+  animation: none;
+}
+
+@keyframes crt-flicker {
+  from {
+    opacity: 0.72;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes crt-cursor-blink {
+  0%, 45% {
+    opacity: 1;
+  }
+
+  46%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes crt-soft-pulse {
+  from {
+    opacity: 0.62;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes crt-wake {
+  0% {
+    border-color: rgba(217, 255, 214, 0.22);
+    filter: brightness(0.74);
+    transform: scaleY(0.96);
+  }
+
+  32% {
+    border-color: rgba(217, 255, 214, 0.86);
+    filter: brightness(1.32);
+  }
+
+  100% {
+    border-color: rgba(156, 255, 182, 0.78);
+    filter: brightness(1);
+    transform: scaleY(1);
+  }
+}
+
+@media (max-width: 620px) {
+  .crt-shell {
+    min-width: calc(100vw - 24px);
+  }
+
+  .crt-line {
+    grid-template-columns: 4.4rem minmax(0, 1fr);
+  }
+
+  .crt-line span:nth-child(2) {
+    display: none;
+  }
+}

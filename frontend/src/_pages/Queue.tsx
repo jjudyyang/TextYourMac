@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from "react"
 import { useQuery } from "react-query"
-import ScreenshotQueue from "../components/Queue/ScreenshotQueue"
 import {
   Toast,
   ToastTitle,
@@ -9,9 +8,46 @@ import {
   ToastMessage
 } from "../components/ui/toast"
 import QueueCommands from "../components/Queue/QueueCommands"
+import { SquareTerminal, X } from "lucide-react"
 
 interface QueueProps {
   setView: React.Dispatch<React.SetStateAction<"queue" | "solutions" | "debug">>
+}
+
+type TerminalRole = "human" | "computer" | "system" | "error"
+
+interface TerminalLine {
+  role: TerminalRole
+  text: string
+  time: string
+}
+
+const terminalTime = () =>
+  new Intl.DateTimeFormat(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false
+  }).format(new Date())
+
+const createTerminalLine = (role: TerminalRole, text: string): TerminalLine => ({
+  role,
+  text,
+  time: terminalTime()
+})
+
+const terminalRoleLabel: Record<TerminalRole, string> = {
+  human: "human@mac",
+  computer: "computer",
+  system: "system",
+  error: "error"
+}
+
+const terminalRoleClassName: Record<TerminalRole, string> = {
+  human: "text-[#dfffd7]",
+  computer: "text-[#65ff91]",
+  system: "text-[#b9ffc9]/75",
+  error: "text-[#ff8a8a]"
 }
 
 const Queue: React.FC<QueueProps> = ({ setView }) => {
@@ -25,14 +61,13 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
   const contentRef = useRef<HTMLDivElement>(null)
 
   const [chatInput, setChatInput] = useState("")
-  const [originalHistory, setOriginalHistory] = useState<string[]>([])
+  const [terminalHistory, setTerminalHistory] = useState<TerminalLine[]>([])
   const [chatLoading, setChatLoading] = useState(false)
   const [isChatOpen, setIsChatOpen] = useState(false)
   const chatMessagesEndRef = useRef<HTMLDivElement>(null)
   const [agentStatus, setAgentStatus] = useState<string | null>(null)
   const [isAgentRunning, setIsAgentRunning] = useState(false)
 
-  const barRef = useRef<HTMLDivElement>(null)
   const agentTimeoutsRef = useRef<NodeJS.Timeout[]>([])
   const closeButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -84,14 +119,14 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
     }
   }
 
-  const handleTogglePopup = () => { 
+  const handleTogglePopup = () => {
     setIsChatOpen(!isChatOpen)
   }
 
   const handleChatSubmit = async () => {
     if (!chatInput.trim()) return
 
-    const userMessage = chatInput
+    const userMessage = chatInput.trim()
     setChatInput("")
 
     // Stop any existing agent thread first to prevent "active thread" errors
@@ -101,8 +136,13 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
       console.log('No active agent to stop, continuing...')
     }
 
-    // Clear previous history and start fresh
-    setOriginalHistory([])
+    setTerminalHistory([
+      createTerminalLine("human", userMessage),
+      createTerminalLine(
+        "computer",
+        "got it. i'm checking the mac and thinking out loud."
+      )
+    ])
 
     // Clear previous timeouts
     agentTimeoutsRef.current.forEach(clearTimeout)
@@ -111,7 +151,8 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
     // Now start the new agent request
     setChatLoading(true)
     setIsAgentRunning(true)
-    setAgentStatus("Agent is thinking...")
+    setIsChatOpen(true)
+    setAgentStatus("thinking out loud...")
 
     // Send message to Agent S via POST /api/chat
     // The actual status updates will come from POST /api/currentaction
@@ -123,7 +164,10 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
       setAgentStatus(null)
       setChatLoading(false)
       setIsAgentRunning(false)
-      setOriginalHistory((history) => [...history, `Error: ${String(err)}`])
+      setTerminalHistory((history) => [
+        ...history,
+        createTerminalLine("error", `could not send prompt: ${String(err)}`)
+      ].slice(-80))
     }
   }
 
@@ -140,7 +184,10 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
         agentTimeoutsRef.current.forEach(clearTimeout)
         agentTimeoutsRef.current = []
 
-        setOriginalHistory((history) => [...history, "Agent stopped by user."])
+        setTerminalHistory((history) => [
+          ...history,
+          createTerminalLine("system", "computer stopped by human.")
+        ].slice(-80))
       } catch (err) {
         console.error('Error stopping agent:', err)
       }
@@ -159,7 +206,10 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
       agentTimeoutsRef.current.forEach(clearTimeout)
       agentTimeoutsRef.current = []
 
-      setOriginalHistory((history) => [...history, "Agent stopped by user."])
+      setTerminalHistory((history) => [
+        ...history,
+        createTerminalLine("system", "computer stopped by human.")
+      ].slice(-80))
     } catch (err) {
       console.error('Error stopping agent:', err)
     }
@@ -170,7 +220,7 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
     if (isChatOpen && chatMessagesEndRef.current) {
       chatMessagesEndRef.current.scrollIntoView({ behavior: "smooth" })
     }
-  }, [originalHistory, isChatOpen])
+  }, [terminalHistory, isChatOpen, chatLoading])
 
   // Listen for current action updates from Flask server
   useEffect(() => {
@@ -184,17 +234,27 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
         (typeof action?.original === "string" && action.original.trim()) ||
         null
 
-      setAgentStatus(textSummary)
-      setIsAgentRunning(true)
+      const statusText = textSummary ?? originalText
+      if (!statusText) return
 
-      // Add the original text to history (shown in expanded view)
-      const historyEntry = originalText ?? textSummary
-      if (historyEntry) {
-        setOriginalHistory((history) => [...history, historyEntry])
-      }
+      setAgentStatus(statusText)
+      setIsAgentRunning(true)
+      setIsChatOpen(true)
+
+      const historyEntry = originalText ?? statusText
+      setTerminalHistory((history) => {
+        const nextLine = createTerminalLine("computer", historyEntry)
+        const lastLine = history[history.length - 1]
+
+        if (lastLine?.role === nextLine.role && lastLine.text === nextLine.text) {
+          return history
+        }
+
+        return [...history, nextLine].slice(-80)
+      })
 
       // Check if this is a completion message
-      const normalized = textSummary?.toLowerCase() ?? ""
+      const normalized = statusText.toLowerCase()
       if (
         normalized.includes("completed") ||
         normalized.includes("finished") ||
@@ -303,7 +363,7 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
 
   return (
     <div
-      ref={barRef}
+      ref={contentRef}
       style={{
         position: "relative",
         width: "100%",
@@ -338,55 +398,86 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
             />
           </div>
 
-          {/* Conditional Text/Log View */}
           {isChatOpen && (
-            <div className="mt-4 w-full max-w-2xl mx-auto liquid-glass chat-container p-4 flex flex-col" style={{ pointerEvents: "none" }}>
-            {/* Close button */}
-            <div className="flex justify-between items-center mb-2">
-              <h3 className="text-xs text-white/70 font-medium">
-                Agent Thought Process
-              </h3>
-              <button
-                ref={closeButtonRef}
-                onClick={() => setIsChatOpen(false)}
-                className="text-white/50 hover:text-white/90 transition-colors text-xs"
-                style={{ pointerEvents: "auto" }}
-              >
-                ✕
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto max-h-64 min-h-[120px] font-mono" style={{ pointerEvents: "none" }}>
-              {originalHistory.length === 0 ? (
-                <div className="text-sm text-white/50 mt-8">
-                  The agent's thought process and steps will appear here
-                  <br />
-                  <span className="text-xs text-white/30">Click the bar above and type a command to get started</span>
+            <div
+              className="crt-shell crt-terminal mt-3 w-full max-w-3xl min-w-[520px] mx-auto p-4 flex flex-col"
+              style={{ pointerEvents: "none" }}
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-[#65ff91]/25 pb-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="crt-screen-icon">
+                    <SquareTerminal size={18} aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="truncate text-[20px] leading-none text-[#d9ffd6]">
+                      computer // text ur mac
+                    </h3>
+                    <p className="truncate text-[15px] leading-none text-[#65ff91]/65">
+                      {isAgentRunning
+                        ? "live thought stream"
+                        : "standing by for the next text"}
+                    </p>
+                  </div>
                 </div>
-              ) : (
-                originalHistory.map((text, idx) => (
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className={`crt-status-chip ${isAgentRunning ? "crt-status-chip-live" : ""}`}>
+                    {isAgentRunning ? "thinking" : "idle"}
+                  </span>
+                  <button
+                    ref={closeButtonRef}
+                    onClick={() => setIsChatOpen(false)}
+                    className="crt-icon-button"
+                    style={{ pointerEvents: "auto" }}
+                    title="Close"
+                    type="button"
+                  >
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className="crt-log mt-3 flex-1 overflow-y-auto pr-1"
+                style={{ pointerEvents: "none" }}
+              >
+                {terminalHistory.length === 0 ? (
                   <div
-                    key={idx}
-                    className="text-white/80 text-xs mb-2 leading-relaxed"
+                    className="crt-line text-[#65ff91]/70"
                     style={{ wordBreak: "break-word", whiteSpace: "pre-wrap" }}
                   >
-                    {text}
+                    <span className="text-[#65ff91]/35">00:00:00</span>
+                    <span className="text-[#d9ffd6]/70">computer</span>
+                    <span>waiting for a text from human...</span>
                   </div>
-                ))
-              )}
-              {chatLoading && (
-                <div className="text-white/60 text-xs mb-2">
-                  <span className="inline-flex items-center">
-                    <span className="animate-pulse">●</span>
-                    <span className="animate-pulse animation-delay-200">●</span>
-                    <span className="animate-pulse animation-delay-400">●</span>
-                    <span className="ml-2">Agent is thinking...</span>
-                  </span>
-                </div>
-              )}
-              {/* Auto-scroll anchor */}
-              <div ref={chatMessagesEndRef} />
+                ) : (
+                  terminalHistory.map((line, idx) => (
+                    <div
+                      key={`${line.time}-${idx}`}
+                      className={`crt-line ${terminalRoleClassName[line.role]}`}
+                      style={{ wordBreak: "break-word", whiteSpace: "pre-wrap" }}
+                    >
+                      <span className="text-[#65ff91]/35">{line.time}</span>
+                      <span className="text-[#d9ffd6]/70">
+                        {terminalRoleLabel[line.role]}
+                      </span>
+                      <span>{line.text}</span>
+                    </div>
+                  ))
+                )}
+                {chatLoading && (
+                  <div className="crt-line crt-thinking text-[#65ff91]/80">
+                    <span className="text-[#65ff91]/35">{terminalTime()}</span>
+                    <span className="text-[#d9ffd6]/70">computer</span>
+                    <span>
+                      typing back to your phone
+                      <span className="crt-cursor" aria-hidden="true" />
+                    </span>
+                  </div>
+                )}
+                <div ref={chatMessagesEndRef} />
+              </div>
             </div>
-          </div>
           )}
         </div>
       </div>

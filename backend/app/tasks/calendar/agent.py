@@ -152,6 +152,10 @@ def _parse_duration_minutes(user_text: str) -> int:
 
 
 def _infer_create_title(user_text: str) -> str | None:
+    named_value = _extract_named_event_title(user_text)
+    if named_value:
+        return named_value
+
     called_match = re.search(
         r"\bcalled\s+(.+?)(?:\s+(?:today|tomorrow|on|at|for)\b|$)",
         user_text,
@@ -172,6 +176,41 @@ def _infer_create_title(user_text: str) -> str | None:
 
     if any(word in user_text.lower() for word in ["meeting", "event", "call"]):
         return "Meeting"
+
+    return None
+
+
+def _extract_named_event_title(user_text: str) -> str | None:
+    match = re.search(
+        r"\b(?:name\s+it|title\s+it|call\s+it|event\s+name|title)\s*:?\s*"
+        r"(.+?)(?:\n|$)",
+        user_text,
+        re.I,
+    )
+    if not match:
+        return None
+
+    title = match.group(1).strip(" .")
+    return title[:80] if title else None
+
+
+def _extract_attendees(user_text: str) -> list[str]:
+    return sorted(set(re.findall(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", user_text)))
+
+
+def _infer_create_location(user_text: str) -> str | None:
+    normalized = user_text.lower()
+    if "costco" in normalized:
+        return "Costco"
+
+    match = re.search(
+        r"\b(?:at|location:)\s+(.+?)(?:\s+(?:today|tomorrow|on|at|for)\b|$)",
+        user_text,
+        re.I,
+    )
+    if match:
+        location = match.group(1).strip(" .")
+        return location[:120] if location else None
 
     return None
 
@@ -257,6 +296,8 @@ def _parse_common_calendar_action(
                 "title": _infer_create_title(user_text),
                 "start_time": _parse_time_text(user_text),
                 "duration_minutes": _parse_duration_minutes(user_text),
+                "location": _infer_create_location(user_text),
+                "attendees": _extract_attendees(user_text),
                 "reason": "User asked to create a calendar event.",
             }
         )
@@ -329,6 +370,11 @@ Rules:
 - For range actions, set start_date inclusive, end_date exclusive, and period_label.
 - For create_event_draft, extract title, date, start_time, duration_minutes,
   location, and attendees. Use 30 minutes if no duration is supplied.
+- Phrases like "name it:", "title it:", or "call it:" provide the event title.
+- Email addresses after words like invite/add/include are attendees.
+- If the user asks to find a free chunk/free block/time in the calendar, create
+  an event draft with the known title/date/location/attendees and null
+  start_time. The calendar service will choose the free slot from real events.
 - The user text may include labeled attachment context from the media
   understanding layer. Treat those labeled extracted fields as user-provided
   context.

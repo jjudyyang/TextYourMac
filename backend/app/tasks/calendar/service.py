@@ -26,9 +26,24 @@ class CalendarUnsupportedQuery(Exception):
     pass
 
 
-YES_WORDS = {"yes", "y", "yeah", "yep", "sure", "confirm", "confirmed", "do it"}
+YES_WORDS = {
+    "confirm",
+    "confirmed",
+    "do it",
+    "k",
+    "ok",
+    "okay",
+    "sure",
+    "y",
+    "yeah",
+    "yep",
+    "yes",
+}
 NO_WORDS = {"no", "n", "nope", "cancel", "never mind", "nevermind", "stop"}
 CREATE_REQUIRED_FIELDS = ["title", "date", "start_time"]
+DEFAULT_PLANNED_EVENT_DURATION_MINUTES = 180
+DEFAULT_PLANNING_WINDOW_START_MINUTE = 9 * 60
+DEFAULT_PLANNING_WINDOW_END_MINUTE = 20 * 60
 
 
 def looks_like_calendar_query(text: str) -> bool:
@@ -43,9 +58,6 @@ def looks_like_calendar_query(text: str) -> bool:
         "agenda",
         "appointment",
         "appointments",
-        "create",
-        "add",
-        "book",
     ]
     if any(word in normalized for word in calendar_words):
         return True
@@ -177,6 +189,7 @@ def _create_draft_from_action(action: dict[str, Any]) -> dict[str, Any]:
         "start_time": _clean_optional_string(action.get("start_time")),
         "duration_minutes": duration,
         "location": _clean_optional_string(action.get("location")),
+        "description": _clean_optional_string(action.get("description")),
         "attendees": [
             item.strip()
             for item in attendees
@@ -191,16 +204,16 @@ def _clean_optional_string(value: Any) -> str | None:
     return None
 
 
-def _ask_for_missing_create_field(draft: dict[str, Any], missing: list[str]) -> str:
+def _missing_create_field_answer(draft: dict[str, Any], missing: list[str]) -> str:
     title = draft.get("title") or "the meeting"
     if "title" in missing:
-        return "What should I call the meeting?"
+        return "i need a title before i can create that calendar event"
     if "date" in missing:
-        return f"What day should I schedule {title}?"
+        return f"i need the day before i can schedule {title}"
     if "start_time" in missing:
         date_text = _format_display_date(str(draft.get("date") or ""))
-        return f"What time should I schedule {title} on {date_text}?"
-    return "What else should I know about the meeting?"
+        return f"i need the start time before i can schedule {title} on {date_text}"
+    return "i need more event details before i can create that calendar event"
 
 
 def _confirmation_answer(draft: dict[str, Any]) -> str:
@@ -210,10 +223,10 @@ def _confirmation_answer(draft: dict[str, Any]) -> str:
     duration = int(draft.get("duration_minutes") or 30)
     location = draft.get("location")
 
-    answer = f"Create {title} on {date_text} at {time_text} for {duration} minutes?"
+    answer = f"ready to create {title} on {date_text} at {time_text} for {duration} minutes."
     if location:
-        answer += f" Location: {location}."
-    answer += " Reply yes to confirm or no to cancel."
+        answer += f" location: {location}."
+    answer += " k or okay confirms. no cancels."
     return answer
 
 
@@ -236,7 +249,7 @@ def _pending_create_response(
         return {
             "ok": True,
             "intent": "calendar_create_event_pending",
-            "answer": _ask_for_missing_create_field(draft, missing),
+            "answer": _missing_create_field_answer(draft, missing),
             "data": {
                 "draft": draft,
                 "missing_fields": missing,
@@ -316,6 +329,17 @@ def _merge_create_followup(draft: dict[str, Any], text: str) -> dict[str, Any]:
     return updated
 
 
+def _followup_adds_missing_fields(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    missing_fields: list[str],
+) -> bool:
+    for field in missing_fields:
+        if not before.get(field) and after.get(field):
+            return True
+    return False
+
+
 def _create_event_from_draft(draft: dict[str, Any]) -> dict[str, Any]:
     tz = calendar_timezone()
     start_date = date.fromisoformat(draft["date"])
@@ -331,6 +355,8 @@ def _create_event_from_draft(draft: dict[str, Any]) -> dict[str, Any]:
         start=start,
         end=end,
         location=draft.get("location"),
+        description=draft.get("description"),
+        attendees=draft.get("attendees"),
     )
 
 
@@ -353,15 +379,7 @@ def _handle_create_session(
     draft = dict(session.get("draft") or {})
     if session.get("awaiting_confirmation"):
         if normalized not in YES_WORDS:
-            return {
-                "ok": True,
-                "intent": "calendar_create_event_confirmation",
-                "answer": "Please reply yes to create it, or no to cancel.",
-                "data": {
-                    "draft": draft,
-                    "awaiting_confirmation": True,
-                },
-            }
+            raise CalendarUnsupportedQuery(text)
 
         try:
             event = _create_event_from_draft(draft)
@@ -391,10 +409,20 @@ def _handle_create_session(
             },
         }
 
-    return _pending_create_response(
-        sender_id=sender_id,
-        draft=_merge_create_followup(draft, text),
-    )
+    updated = _merge_create_followup(draft, text)
+    missing_fields = [
+        field
+        for field in session.get("missing_fields", [])
+        if isinstance(field, str)
+    ]
+    if missing_fields and not _followup_adds_missing_fields(
+        draft,
+        updated,
+        missing_fields,
+    ):
+        raise CalendarUnsupportedQuery(text)
+
+    return _pending_create_response(sender_id=sender_id, draft=updated)
 
 
 def _handle_active_session(text: str, sender_id: str | None) -> dict[str, Any]:
@@ -494,6 +522,143 @@ def _parse_date_field(action: dict[str, Any], field_name: str) -> date:
         raise CalendarUnsupportedQuery(f"Invalid calendar date: {raw_date}") from exc
 
 
+def _looks_like_auto_schedule_request(text: str) -> bool:
+    normalized = text.lower()
+    phrases = [
+        "chunk in my calendar",
+        "find a chunk",
+        "find me a chunk",
+        "find me time",
+        "find time",
+        "free block",
+        "free chunk",
+        "free time",
+        "when i am free",
+        "when i'm free",
+    ]
+    if any(phrase in normalized for phrase in phrases):
+        return True
+    return "consider travel" in normalized and "calendar" in normalized
+
+
+def _planned_duration_minutes(text: str, action: dict[str, Any]) -> int:
+    duration = action.get("duration_minutes")
+    normalized = text.lower()
+    if isinstance(duration, int) and duration > 30:
+        return duration
+    if any(word in normalized for word in ["costco", "travel", "ttc", "commute"]):
+        return DEFAULT_PLANNED_EVENT_DURATION_MINUTES
+    return 60
+
+
+def _plan_create_event_response(
+    text: str,
+    *,
+    sender_id: str | None,
+    action: dict[str, Any],
+) -> dict[str, Any]:
+    draft = _create_draft_from_action(action)
+    missing_without_time = [
+        field for field in _missing_create_fields(draft) if field != "start_time"
+    ]
+    if missing_without_time:
+        return _pending_create_response(sender_id=sender_id, draft=draft)
+
+    target_date = date.fromisoformat(draft["date"])
+    duration = _planned_duration_minutes(text, action)
+    events_data = get_events_for_day(target_date)
+    start_minute = _find_free_start_minute(
+        events_data.get("events", []),
+        duration_minutes=duration,
+    )
+    if start_minute is None:
+        return {
+            "ok": False,
+            "intent": "calendar_plan_event",
+            "answer": (
+                f"i couldn't find a free {duration // 60}h block on "
+                f"{_format_display_date(draft['date'])}"
+            ),
+            "data": {
+                "date": draft["date"],
+                "duration_minutes": duration,
+                "events": events_data.get("events", []),
+            },
+        }
+
+    draft["start_time"] = _minute_to_time(start_minute)
+    draft["duration_minutes"] = duration
+    draft["description"] = _planning_description(text, events_data.get("events", []))
+    return _pending_create_response(sender_id=sender_id, draft=draft)
+
+
+def _find_free_start_minute(
+    events: list[dict[str, Any]],
+    *,
+    duration_minutes: int,
+) -> int | None:
+    busy = sorted(
+        interval
+        for event in events
+        if (interval := _event_busy_interval_minutes(event)) is not None
+    )
+
+    candidate = DEFAULT_PLANNING_WINDOW_START_MINUTE
+    for start, end in busy:
+        if end <= candidate:
+            continue
+        if candidate + duration_minutes <= start:
+            return candidate
+        candidate = max(candidate, end)
+
+    if candidate + duration_minutes <= DEFAULT_PLANNING_WINDOW_END_MINUTE:
+        return candidate
+    return None
+
+
+def _event_busy_interval_minutes(event: dict[str, Any]) -> tuple[int, int] | None:
+    if event.get("all_day"):
+        return (DEFAULT_PLANNING_WINDOW_START_MINUTE, DEFAULT_PLANNING_WINDOW_END_MINUTE)
+
+    start = _display_time_to_minute(event.get("start"))
+    end = _display_time_to_minute(event.get("end"))
+    if start is None or end is None:
+        return None
+    if end <= start:
+        return None
+    return (start, end)
+
+
+def _display_time_to_minute(value: Any) -> int | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.strptime(value.strip(), "%I:%M %p")
+    except ValueError:
+        try:
+            parsed = datetime.strptime(value.strip(), "%H:%M")
+        except ValueError:
+            return None
+    return parsed.hour * 60 + parsed.minute
+
+
+def _minute_to_time(value: int) -> str:
+    return f"{value // 60:02d}:{value % 60:02d}"
+
+
+def _planning_description(text: str, events: list[dict[str, Any]]) -> str:
+    lines = [
+        "Created from TextYourMac planning request.",
+        f"Original request: {text.strip()}",
+        "Calendar availability was checked before choosing this block.",
+    ]
+    if "travel" in text.lower() or "ttc" in text.lower():
+        lines.append("Travel time was included in the calendar block.")
+    if events:
+        lines.append(f"Existing events considered: {len(events)}.")
+    return "\n".join(lines)
+
+
 def answer_calendar_query(text: str, sender_id: str | None = None) -> dict[str, Any]:
     if has_active_calendar_workflow(sender_id):
         return _handle_active_session(text, sender_id)
@@ -517,6 +682,12 @@ def answer_calendar_query(text: str, sender_id: str | None = None) -> dict[str, 
 
     try:
         if action_name == "create_event_draft":
+            if _looks_like_auto_schedule_request(text):
+                return _plan_create_event_response(
+                    text,
+                    sender_id=sender_id,
+                    action=action,
+                )
             return _pending_create_response(
                 sender_id=sender_id,
                 draft=_create_draft_from_action(action),

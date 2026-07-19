@@ -17,12 +17,37 @@ from app.common.http import (
 from app.imessage.client import imessage_bridge_client
 from app.imessage.service import (
     IMessagePayloadError,
+    get_imessage_transcript,
     get_latest_imessage_status,
     process_incoming_imessage,
 )
 
 
 imessage_bp = Blueprint("imessage", __name__)
+
+@imessage_bp.route("/api/new_imessage", methods=["POST"])
+def new_imessage() -> Any:
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "JSON object is required"}), 400
+
+    trace_id = trace_id_from_payload(payload)
+    logging.info(
+        "[TRACE %s] iMessage arrived rowid=%s source=%s chars=%d preview=%r",
+        trace_id,
+        payload.get("rowid"),
+        payload.get("source")
+        or payload.get("contact_label")
+        or payload.get("phone_number"),
+        len(str(payload.get("text") or "")),
+        text_preview(payload.get("text")),
+    )
+
+    try:
+        return jsonify(process_incoming_imessage(payload)), 200
+    except IMessagePayloadError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
 
 
 @imessage_bp.route("/api/send_imessage", methods=["POST"])
@@ -72,30 +97,18 @@ def send_imessage_endpoint() -> Any:
     return forward_response(response)
 
 
-@imessage_bp.route("/api/new_imessage", methods=["POST"])
-def new_imessage() -> Any:
-    payload = request.get_json(silent=True) or {}
-    if not isinstance(payload, dict):
-        return jsonify({"ok": False, "error": "JSON object is required"}), 400
-
-    trace_id = trace_id_from_payload(payload)
-    logging.info(
-        "[TRACE %s] iMessage arrived rowid=%s source=%s chars=%d preview=%r",
-        trace_id,
-        payload.get("rowid"),
-        payload.get("source")
-        or payload.get("contact_label")
-        or payload.get("phone_number"),
-        len(str(payload.get("text") or "")),
-        text_preview(payload.get("text")),
-    )
-
-    try:
-        return jsonify(process_incoming_imessage(payload)), 200
-    except IMessagePayloadError as exc:
-        return jsonify({"ok": False, "error": str(exc)}), 400
-
-
 @imessage_bp.route("/api/imessage/status", methods=["GET"])
 def imessage_status() -> Any:
     return jsonify(get_latest_imessage_status()), 200
+
+
+@imessage_bp.route("/api/imessage/transcript", methods=["GET"])
+def imessage_transcript() -> Any:
+    sender_id = request.args.get("sender_id") or None
+    raw_limit = request.args.get("limit", "50")
+    try:
+        limit = int(raw_limit)
+    except ValueError:
+        return jsonify({"ok": False, "error": "limit must be an integer"}), 400
+
+    return jsonify(get_imessage_transcript(sender_id=sender_id, limit=limit)), 200

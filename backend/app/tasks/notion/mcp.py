@@ -6,12 +6,13 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
 import requests
 
+from app.env import PROJECT_ROOT, load_backend_env
+from app.tasks.conversation.profile import user_context_prompt
 
-PROJECT_ROOT = Path(__file__).resolve().parents[4]
-load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
+
+load_backend_env()
 
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 DEFAULT_NOTION_MCP_SERVER_URL = "https://mcp.notion.com/mcp"
@@ -173,7 +174,7 @@ def _openai_payload(text: str, *, content: str | None = None) -> dict[str, Any]:
         "model": os.getenv("OPENAI_NOTION_MODEL", os.getenv("OPENAI_MODEL", "gpt-5-mini")),
         "instructions": _notion_agent_instructions(),
         "input": _compose_user_input(text, content=content),
-        "tools": [_notion_mcp_tool()],
+        "tools": _notion_tools(),
         "max_output_tokens": 900,
         "store": False,
         "text": {
@@ -185,6 +186,27 @@ def _openai_payload(text: str, *, content: str | None = None) -> dict[str, Any]:
             }
         },
     }
+
+
+def _notion_tools() -> list[dict[str, Any]]:
+    tools: list[dict[str, Any]] = [_notion_mcp_tool()]
+    if os.getenv("OPENAI_ENABLE_WEB_SEARCH", "true").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }:
+        tools.append(
+            {
+                "type": "web_search",
+                "search_context_size": os.getenv(
+                    "OPENAI_WEB_SEARCH_CONTEXT_SIZE",
+                    "low",
+                ).strip()
+                or "low",
+            }
+        )
+    return tools
 
 
 def _notion_agent_instructions() -> str:
@@ -201,17 +223,22 @@ Allowed behavior:
 - Update existing pages when the user asks to add, append, or update content.
 - For fuzzy destinations like "backend notes" or "project docs", search Notion
   first, fetch likely matches, and write only when one target is clearly best.
-- If the target is ambiguous, do not write. Return needs_clarification with one
-  concise question.
+- If the target is ambiguous, do not write. Return needs_clarification with a
+  concise statement of what is missing, not a question.
 - Prefer appending a dated section for updates. Do not replace a full page
   unless the user explicitly asks to rewrite or replace it.
 - Convert raw text into clean Notion-friendly markdown: headings, bullets,
   checklists, and short sections. Do not dump messy raw text when a useful
   summary is better.
+- If the user asks for current prices, showtimes, hours, nearby places,
+  recipes, weather, or other outside facts, use web search before writing.
+- Use configured user context from the prompt for "near me", "around me", and
+  preference-based requests before deciding what to write.
 - Never delete, move, duplicate, create databases, change views, edit users, or
   make comments. If the user asks for those, return unsupported.
 - If you cannot complete the write because of permissions, auth, or tool errors,
-  return needs_clarification or unsupported and explain the next concrete fix.
+  return needs_clarification or unsupported and explain the next concrete fix
+  without asking a follow-up question.
 
 Final output must be only strict JSON matching the provided schema. Include the
 Notion URL when a page was created or updated and the URL is available.
@@ -220,6 +247,9 @@ Notion URL when a page was created or updated and the URL is available.
 
 def _compose_user_input(text: str, *, content: str | None = None) -> str:
     user_input = f"User request:\n{text.strip()}"
+    profile_context = user_context_prompt()
+    if profile_context:
+        user_input += f"\n\n{profile_context}"
     if content and content.strip():
         user_input += f"\n\nSupplied content:\n{content.strip()}"
     return user_input

@@ -5,14 +5,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from dotenv import load_dotenv
+from app.env import ROOT_ENV_PATH, load_backend_env
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-ENV_PATH = PROJECT_ROOT / ".env"
+ENV_PATH = ROOT_ENV_PATH
 
-load_dotenv(dotenv_path=ENV_PATH)
+load_backend_env()
 
 
 def env_bool(name: str, default: bool = False) -> bool:

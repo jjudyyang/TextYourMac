@@ -26,7 +26,8 @@ from urllib.parse import unquote, urlparse
 
 import requests
 from flask import Flask, jsonify, request
-from dotenv import load_dotenv
+
+from app.env import load_backend_env
 
 
 APPLE_EPOCH = datetime(2001, 1, 1, tzinfo=timezone.utc)
@@ -35,8 +36,7 @@ PICTURES_DIR = Path.home() / "Pictures"
 IMESSAGE_COMMAND = "imessage"
 DEFAULT_INTERVAL = 5.0
 DEFAULT_LOG_LEVEL = "INFO"
-ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
-load_dotenv(dotenv_path=ENV_PATH)
+load_backend_env()
 DEFAULT_CONTACT = os.getenv("IMESSAGE_CONTACT_FILTER") or None
 TRUE_VALUES = {"1", "true", "yes", "on"}
 IMESSAGE_ALLOW_ALL_CONTACTS = (
@@ -549,6 +549,21 @@ def _make_message_handler(
             source,
             message.received_at.isoformat(),
         )
+        logger.info(
+            ">>> IMESSAGE CONTENT rowid=%s from=%s text=%r attachments=%d",
+            message.rowid,
+            source,
+            message.text,
+            len(message.attachments),
+        )
+        for index, attachment in enumerate(message.attachments, start=1):
+            logger.info(
+                ">>> IMESSAGE ATTACHMENT rowid=%s #%d path=%r mime=%r",
+                message.rowid,
+                index,
+                attachment.get("path"),
+                attachment.get("mime_type"),
+            )
         client.deliver_message(
             {
                 "rowid": message.rowid,

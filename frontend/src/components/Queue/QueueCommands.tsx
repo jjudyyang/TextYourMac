@@ -1,4 +1,5 @@
 import React, { useState } from "react"
+import { CircleStop, GripVertical, SendHorizontal, SquareTerminal } from "lucide-react"
 
 interface QueueCommandsProps {
   chatInput: string
@@ -20,6 +21,7 @@ const QueueCommands: React.FC<QueueCommandsProps> = ({
   agentStatus,
   isAgentRunning,
   onPauseAgent,
+  isChatOpen,
   onTogglePopup
 }) => {
   const [isInputActive, setIsInputActive] = useState(false)
@@ -44,10 +46,8 @@ const QueueCommands: React.FC<QueueCommandsProps> = ({
 
   const handleBarClick = () => {
     if (isAgentRunning) {
-      // If agent is running, toggle the popup
       onTogglePopup()
     } else {
-      // If agent is not running, activate input
       if (!isInputActive) {
         setIsInputActive(true)
       }
@@ -105,71 +105,83 @@ const QueueCommands: React.FC<QueueCommandsProps> = ({
   }, [])
 
   return (
-    <div className="w-full max-w-2xl mx-auto py-1">
+    <div className="crt-shell w-full max-w-3xl min-w-[520px] mx-auto py-1">
       <form
         ref={formRef}
         onSubmit={handleSubmit}
-        className={`text-xs text-slate-300 liquid-glass-bar draggable-area flex items-center ${isGlowing ? 'glowing' : ''} ${showPersistentGlow ? 'glowing-persistent' : ''}`}
+        className={`crt-command-bar draggable-area flex items-center gap-2 px-2 ${isGlowing ? 'crt-booting' : ''} ${showPersistentGlow ? 'crt-live' : ''}`}
+        aria-expanded={isChatOpen}
       >
-        {/* Main Content Area - Clickable, Not Draggable */}
+        <div className="flex shrink-0 items-center gap-2 px-2 text-[#9cffb6]/80">
+          <SquareTerminal size={15} aria-hidden="true" />
+          <span className="hidden sm:inline text-[17px] leading-none">text ur mac</span>
+        </div>
+
         {isInputActive && !isAgentRunning ? (
-          <div className="flex-1 px-4 py-2 text-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+          <div className="flex min-w-0 flex-1 items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+            <span className="shrink-0 text-[17px] text-[#d9ffd6]/70">human@mac &gt;</span>
             <input
               type="text"
               value={chatInput}
               onChange={(e) => onChatInputChange(e.target.value)}
-              placeholder="Ask your AI agent..."
+              placeholder="ask the computer what to do..."
               disabled={chatLoading}
               autoFocus
               onBlur={() => !chatInput && setIsInputActive(false)}
-              className="w-full px-0 py-0 bg-transparent text-slate-300 placeholder-slate-400 text-xs text-center focus:outline-none focus:ring-0 border-0 transition-all duration-200 disabled:opacity-50"
+              className="crt-command-input min-w-0 flex-1 bg-transparent text-[18px] text-[#65ff91] placeholder-[#65ff91]/45 focus:outline-none disabled:opacity-50"
             />
+            <button
+              className="crt-icon-button"
+              title="Send"
+              type="submit"
+              disabled={!chatInput.trim() || chatLoading}
+            >
+              <SendHorizontal size={15} aria-hidden="true" />
+            </button>
           </div>
         ) : (
           <div
             onClick={handleBarClick}
-            className="flex-1 px-4 py-2 bg-transparent text-slate-300 text-xs cursor-pointer hover:bg-slate-700/30 transition-all duration-200 flex items-center justify-center gap-2"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[4px] px-2 py-1 transition-colors hover:bg-[#65ff91]/10"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           >
             {agentStatus ? (
               <>
-                <span className="animate-pulse text-blue-400">●</span>
-                <span>{agentStatus}</span>
+                <span className="crt-live-dot" aria-hidden="true" />
+                <span className="shrink-0 text-[17px] text-[#d9ffd6]/70">computer &gt;</span>
+                <span className="min-w-0 truncate text-[18px] text-[#65ff91]">
+                  {agentStatus}
+                </span>
               </>
             ) : (
-              <span className="text-slate-400">Agent is ready</span>
+              <>
+                <span className="crt-live-dot crt-live-dot-idle" aria-hidden="true" />
+                <span className="shrink-0 text-[17px] text-[#d9ffd6]/70">human@mac &gt;</span>
+                <span className="min-w-0 truncate text-[18px] text-[#65ff91]/70">
+                  computer online
+                </span>
+              </>
             )}
           </div>
         )}
 
-        {/* Stop Button - Only show when agent is running */}
         {isAgentRunning && (
           <button
             onClick={onPauseAgent}
-            className="px-2 py-2 text-slate-400 hover:text-red-400 transition-colors flex items-center"
+            className="crt-icon-button crt-stop-button"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             title="Stop Agent"
             type="button"
           >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
-              <rect x="3" y="3" width="8" height="8" rx="1"/>
-            </svg>
+            <CircleStop size={15} aria-hidden="true" />
           </button>
         )}
 
-        {/* Drag Handle - Draggable */}
         <div
-          className="px-3 py-2 text-slate-500 hover:text-slate-400 transition-colors cursor-move flex items-center"
+          className="flex cursor-move items-center px-1 text-[#65ff91]/40 transition-colors hover:text-[#65ff91]/70"
           title="Drag to move"
         >
-          <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor">
-            <circle cx="3" cy="4" r="1.5"/>
-            <circle cx="9" cy="4" r="1.5"/>
-            <circle cx="3" cy="8" r="1.5"/>
-            <circle cx="9" cy="8" r="1.5"/>
-            <circle cx="3" cy="12" r="1.5"/>
-            <circle cx="9" cy="12" r="1.5"/>
-          </svg>
+          <GripVertical size={16} aria-hidden="true" />
         </div>
       </form>
     </div>
