@@ -13,6 +13,10 @@ from app.common.http import safe_post, text_preview, trace_id_from_payload
 from app.config import IMESSAGE_REPLY_MODE
 from app.imessage.client import imessage_bridge_client
 from app.intake.context_builder import prepare_command_context
+from app.memory.config import MetaCommandResult, try_meta_command
+from app.memory.store import conversation_store
+from app.router.executor import execute as execute_tool
+from app.router.llm_router import route_message
 
 
 logger = logging.getLogger(__name__)
@@ -73,35 +77,75 @@ def process_incoming_imessage(payload: Dict[str, Any]) -> Dict[str, Any]:
         raise IMessagePayloadError("text or attachments are required")
 
     record_requester_phone(payload.get("phone_number"))
+    sender_id = _sender_id(payload)
+
+    meta = try_meta_command(sender_id, text)
+    if meta.handled:
+        if meta.command == "forget":
+            conversation_store.clear(sender_id)
+        result = {
+            "ok": True,
+            "intent": "meta_command",
+            "answer": meta.response,
+        }
+        reply = _maybe_send_reply(payload, result, trace_id)
+        _record_latest_status(_build_status_record(
+            payload=payload, trace_id=trace_id, text=text,
+            query_text=text, content_items=[], tool_hints=[],
+            result=result, reply=reply,
+        ))
+        return {"ok": True, "status": "processed", "trace_id": trace_id, "result": result, "reply": reply}
+
     query_text, content = _query_from_imessage_text(text)
     prepared = prepare_command_context(
         user_text=query_text,
         content=content,
         attachments=attachments,
     )
-    sender_id = _sender_id(payload)
 
     logger.info(
-        "[TRACE %s] -> /api/query from iMessage rowid=%s query=%r",
+        "[TRACE %s] -> LLM router from iMessage rowid=%s query=%r",
         trace_id,
         payload.get("rowid"),
         text_preview(prepared.query_text),
     )
-    try:
-        handle_kwargs = {
-            "content": prepared.content,
-            "sender_id": sender_id,
-        }
-        if prepared.content_items or prepared.tool_hints:
-            handle_kwargs["content_items"] = prepared.content_items
-            handle_kwargs["tool_hints"] = prepared.tool_hints
 
-        result = handle_query(prepared.query_text, **handle_kwargs)
-    except UnsupportedQuery as exc:
-        result = {
-            "ok": False,
-            "error": str(exc),
-        }
+    use_llm_router = os.getenv("USE_LLM_ROUTER", "true").lower() in {"1", "true", "yes", "on"}
+
+    if use_llm_router:
+        router_result = route_message(
+            prepared.query_text,
+            sender_id=sender_id,
+            content_items=prepared.content_items,
+            tool_hints=prepared.tool_hints,
+        )
+
+        if router_result.tool == "conversation":
+            result = {
+                "ok": True,
+                "intent": "conversation",
+                "answer": router_result.reply,
+            }
+        else:
+            result = execute_tool(router_result)
+            if result.get("answer") is None:
+                result["answer"] = router_result.reply
+    else:
+        try:
+            handle_kwargs = {
+                "content": prepared.content,
+                "sender_id": sender_id,
+            }
+            if prepared.content_items or prepared.tool_hints:
+                handle_kwargs["content_items"] = prepared.content_items
+                handle_kwargs["tool_hints"] = prepared.tool_hints
+
+            result = handle_query(prepared.query_text, **handle_kwargs)
+        except UnsupportedQuery as exc:
+            result = {
+                "ok": False,
+                "error": str(exc),
+            }
 
     reply = _maybe_send_reply(payload, result, trace_id)
     status = _build_status_record(

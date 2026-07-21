@@ -48,6 +48,10 @@ DEFAULT_INCLUDE_FROM_ME = (
 OUTBOUND_IGNORE_WINDOW_SECONDS = float(
     os.getenv("IMESSAGE_OUTBOUND_IGNORE_SECONDS", "120")
 )
+# When a photo is sent with a caption, Messages stores them as separate rows.
+# Hold each sender's messages this long so companion parts can be merged into
+# one payload before forwarding. Set to 0 to disable coalescing.
+COALESCE_SETTLE_SECONDS = float(os.getenv("IMESSAGE_COALESCE_SECONDS", "4"))
 
 BACKEND_TIMEOUT = 30
 
@@ -472,6 +476,79 @@ class IMessagesPoller:
             time.sleep(self.interval)
 
 
+class MessageCoalescer:
+    """Buffer that merges rapid-fire messages from the same sender.
+
+    When you send a photo with a caption in iMessage, macOS stores the image
+    and text as separate database rows delivered within ~1-2 seconds. This
+    buffer waits COALESCE_SETTLE_SECONDS after the *last* part arrives, then
+    emits a single merged IncomingMessage combining all text + attachments.
+    """
+
+    def __init__(
+        self,
+        settle_seconds: float,
+        on_ready: Callable[[IncomingMessage], None],
+    ) -> None:
+        self._settle = settle_seconds
+        self._on_ready = on_ready
+        self._buffers: Dict[str, list[IncomingMessage]] = {}
+        self._timers: Dict[str, threading.Timer] = {}
+        self._lock = threading.Lock()
+
+    def _sender_key(self, message: IncomingMessage) -> str:
+        return message.phone_number or message.conversation or "unknown"
+
+    def add(self, message: IncomingMessage) -> None:
+        if self._settle <= 0:
+            self._on_ready(message)
+            return
+
+        key = self._sender_key(message)
+        with self._lock:
+            if key in self._timers:
+                self._timers[key].cancel()
+            self._buffers.setdefault(key, []).append(message)
+            timer = threading.Timer(self._settle, self._flush, args=(key,))
+            timer.daemon = True
+            timer.start()
+            self._timers[key] = timer
+
+    def _flush(self, key: str) -> None:
+        with self._lock:
+            parts = self._buffers.pop(key, [])
+            self._timers.pop(key, None)
+
+        if not parts:
+            return
+
+        merged = self._merge(parts)
+        self._on_ready(merged)
+
+    @staticmethod
+    def _merge(parts: list[IncomingMessage]) -> IncomingMessage:
+        if len(parts) == 1:
+            return parts[0]
+
+        text_pieces = [p.text for p in parts if p.text.strip()]
+        all_attachments: list[dict[str, Any]] = []
+        for p in parts:
+            all_attachments.extend(p.attachments)
+
+        latest = parts[-1]
+        return IncomingMessage(
+            rowid=latest.rowid,
+            text=" ".join(text_pieces),
+            received_at=latest.received_at,
+            display_name=latest.display_name,
+            phone_number=latest.phone_number,
+            conversation=latest.conversation,
+            is_group=latest.is_group,
+            is_from_me=latest.is_from_me,
+            attachments=all_attachments,
+        )
+
+
 class BackendClient:
     """HTTP client for delivering iMessage payloads to the backend server."""
 
@@ -520,7 +597,8 @@ def _make_message_handler(
     config: BridgeConfig,
     client: BackendClient,
 ) -> Callable[[IncomingMessage], None]:
-    def handle_message(message: IncomingMessage) -> None:
+    def _deliver_merged(message: IncomingMessage) -> None:
+        """Called by the coalescer after merging text + attachments."""
         if message.is_group:
             group_name = message.display_name or message.conversation
             sender = message.phone_number or "Unknown"
@@ -544,10 +622,11 @@ def _make_message_handler(
 
         trace_id = f"imsg-{message.rowid}"
         logger.info(
-            ">>> IMESSAGE COMMAND RECEIVED trace=%s from %s at %s",
+            ">>> IMESSAGE COMMAND RECEIVED trace=%s from %s at %s (attachments=%d)",
             trace_id,
             source,
             message.received_at.isoformat(),
+            len(message.attachments),
         )
         client.deliver_message(
             {
@@ -564,6 +643,14 @@ def _make_message_handler(
                 "attachments": message.attachments,
             }
         )
+
+    coalescer = MessageCoalescer(
+        settle_seconds=COALESCE_SETTLE_SECONDS,
+        on_ready=_deliver_merged,
+    )
+
+    def handle_message(message: IncomingMessage) -> None:
+        coalescer.add(message)
 
     return handle_message
 
