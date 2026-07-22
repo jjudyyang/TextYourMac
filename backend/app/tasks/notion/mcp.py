@@ -26,6 +26,7 @@ DEFAULT_ALLOWED_TOOLS = [
     "notion-update-page",
     "notion-get-async-task",
 ]
+DEFAULT_NOTION_MAX_OUTPUT_TOKENS = 8_000
 
 NOTION_MCP_RESULT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -175,7 +176,10 @@ def _openai_payload(text: str, *, content: str | None = None) -> dict[str, Any]:
         "instructions": _notion_agent_instructions(),
         "input": _compose_user_input(text, content=content),
         "tools": _notion_tools(),
-        "max_output_tokens": 900,
+        "max_output_tokens": _env_int(
+            "OPENAI_NOTION_MAX_OUTPUT_TOKENS",
+            DEFAULT_NOTION_MAX_OUTPUT_TOKENS,
+        ),
         "store": False,
         "text": {
             "format": {
@@ -490,6 +494,17 @@ def _safe_expires_in(raw_value: Any) -> int:
     return max(expires_in, 60)
 
 
+def _env_int(name: str, default: int) -> int:
+    value = os.getenv(name)
+    if not value or not value.strip():
+        return default
+    try:
+        parsed = int(value.strip())
+    except ValueError:
+        return default
+    return parsed if parsed > 0 else default
+
+
 def _extract_output_text(response_body: dict[str, Any]) -> str:
     output_text = response_body.get("output_text")
     if isinstance(output_text, str) and output_text.strip():
@@ -507,6 +522,15 @@ def _extract_output_text(response_body: dict[str, Any]) -> str:
 
     if parts:
         return "".join(parts)
+
+    incomplete_details = response_body.get("incomplete_details")
+    reason = None
+    if isinstance(incomplete_details, dict):
+        reason = incomplete_details.get("reason")
+    if response_body.get("status") == "incomplete" and reason == "max_output_tokens":
+        raise NotionMcpParseError(
+            "OpenAI hit max_output_tokens before returning a Notion result"
+        )
 
     approval_requests = [
         item

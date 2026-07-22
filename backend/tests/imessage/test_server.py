@@ -16,6 +16,7 @@ from app.imessage.server import (
     _recent_outbound_messages,
     _record_outbound_text,
     digits_only,
+    app,
 )
 
 
@@ -108,6 +109,16 @@ class IMessageServerTest(unittest.TestCase):
         payload = client.deliver_message.call_args.args[0]
         self.assertEqual(payload["text"], "")
         self.assertEqual(payload["attachments"][0]["path"], "/tmp/poster.jpg")
+
+    def test_health_reports_messages_db_state(self):
+        with app.test_client() as client:
+            response = client.get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertIn(payload["status"], {"ok", "degraded"})
+        self.assertIn("messages_db", payload)
+        self.assertIn("accessible", payload["messages_db"])
 
 
 def _bridge_config() -> BridgeConfig:

@@ -162,7 +162,7 @@ def _handle_query(
         content_items=content_items,
         addressed_tool=addressed_tool,
     ):
-        return _create_notion_research_page(request_text)
+        return _create_notion_research_page(request_text, sender_id=sender_id)
 
     if normalized == "create a notion page from this supplied content.":
         if not content or not str(content).strip():
@@ -484,13 +484,17 @@ def _looks_like_notion_research_page_request(
     return any(word in normalized for word in research_words)
 
 
-def _create_notion_research_page(request_text: str) -> dict[str, Any]:
+def _create_notion_research_page(
+    request_text: str,
+    *,
+    sender_id: str | None,
+) -> dict[str, Any]:
     page_title = None
     page_content = None
     try:
         page_content = create_text_response(
             instructions=_notion_research_page_instructions(),
-            user_text=_notion_research_page_input(request_text),
+            user_text=_notion_research_page_input(request_text, sender_id=sender_id),
             use_web_search=True,
             force_web_search=True,
             use_file_search=False,
@@ -546,16 +550,22 @@ def _create_notion_page_via_mcp(
 ) -> dict[str, Any] | None:
     try:
         if not notion_mcp_configured():
-            return None
+            return _notion_page_creation_failure(
+                direct_error,
+                "Notion MCP is not connected",
+            )
         request = "Create a new Notion page with the supplied content."
         if title:
             request = f"Create a new Notion page titled {title} with the supplied content."
         result = answer_notion_mcp_query(request, content=content)
-    except NotionMcpError:
-        return None
+    except NotionMcpError as exc:
+        return _notion_page_creation_failure(direct_error, exc)
 
     if not result.get("ok"):
-        return None
+        return _notion_page_creation_failure(
+            direct_error,
+            result.get("answer") or result.get("error") or "Notion MCP failed",
+        )
 
     mcp_data = dict(result.get("data") or {})
     data = {
@@ -577,6 +587,52 @@ def _create_notion_page_via_mcp(
     }
 
 
+def _notion_page_creation_failure(
+    direct_error: Exception,
+    mcp_error: Exception | str,
+) -> dict[str, Any]:
+    direct_message = str(direct_error)
+    mcp_message = str(mcp_error)
+    return {
+        "ok": False,
+        "intent": "create_notion_page",
+        "answer": (
+            "notion page creation is blocked rn: "
+            f"{_notion_direct_problem_label(direct_message)}, and "
+            f"{_notion_mcp_problem_label(mcp_message)}"
+        ),
+        "error": f"direct Notion: {direct_message}; Notion MCP: {mcp_message}",
+        "data": {
+            "direct_error": direct_message,
+            "mcp_error": mcp_message,
+        },
+    }
+
+
+def _notion_direct_problem_label(message: str) -> str:
+    normalized = message.lower()
+    if "notion_token" in normalized or "notion_parent_page_id" in normalized:
+        return "direct Notion keys are missing"
+    if "401" in normalized or "unauthorized" in normalized:
+        return "direct Notion token is invalid"
+    if "403" in normalized or "restricted_resource" in normalized:
+        return "direct Notion integration lacks page access"
+    return "direct Notion API failed"
+
+
+def _notion_mcp_problem_label(message: str) -> str:
+    normalized = message.lower()
+    if "invalid_api_key" in normalized or "incorrect api key" in normalized:
+        return "OpenAI key for Notion MCP is invalid"
+    if "openai_api_key is required" in normalized:
+        return "OpenAI key for Notion MCP is missing"
+    if "not connected" in normalized or "token" in normalized:
+        return "Notion MCP is not connected"
+    if "401" in normalized:
+        return "Notion MCP auth failed"
+    return "Notion MCP failed"
+
+
 def _notion_research_page_instructions() -> str:
     return f"""
     You create concise Notion-ready markdown pages from user requests.
@@ -584,6 +640,8 @@ def _notion_research_page_instructions() -> str:
     Use web search for facts, recent lists, current rankings, award nominees,
     dates, and anything time-sensitive.
     Make the best reasonable interpretation when the request is broad or fuzzy.
+    Use recent conversation history to resolve references like "these",
+    "that", "those", "them", "it", or "ones".
     Do not ask follow-up questions.
     For "Oscar movies from the past 4 years", interpret this as Best Picture
     nominees and winners from the last four Academy Awards unless the user
@@ -594,14 +652,36 @@ def _notion_research_page_instructions() -> str:
     """.strip()
 
 
-def _notion_research_page_input(request_text: str) -> str:
+def _notion_research_page_input(
+    request_text: str,
+    *,
+    sender_id: str | None,
+) -> str:
     user_context = user_context_prompt()
+    history_context = _recent_conversation_context_for_notion(sender_id)
     return _join_prompt_sections(
         f"Today: {date.today().isoformat()}",
         user_context,
-        f"User request:\n{request_text.strip()}",
+        history_context,
+        f"Current user request:\n{request_text.strip()}",
         "Create the full page content now. Do not ask for missing details.",
     )
+
+
+def _recent_conversation_context_for_notion(sender_id: str | None) -> str:
+    history = get_conversation_history(sender_id)
+    if not history:
+        return ""
+
+    lines = ["Recent conversation with this sender:"]
+    for turn in history[-4:]:
+        user_text = str(turn.get("user") or "").strip()
+        assistant_text = str(turn.get("assistant") or "").strip()
+        if user_text:
+            lines.append(f"User: {user_text}")
+        if assistant_text:
+            lines.append(f"Assistant: {assistant_text}")
+    return "\n".join(lines)
 
 
 def _normalize_notion_page_content(content: str) -> str:

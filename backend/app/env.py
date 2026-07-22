@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -14,6 +15,10 @@ BACKEND_ENV_PATH = BACKEND_DIR / ".env"
 
 
 def load_backend_env() -> None:
-    """Load shared env first, then let backend/.env win for local backend runs."""
+    """Load root env globally, with process env taking final precedence."""
     load_dotenv(dotenv_path=ROOT_ENV_PATH, override=False)
-    load_dotenv(dotenv_path=BACKEND_ENV_PATH, override=True)
+
+    for key, value in dotenv_values(BACKEND_ENV_PATH).items():
+        if value is None or not value.strip() or key in os.environ:
+            continue
+        os.environ[key] = value

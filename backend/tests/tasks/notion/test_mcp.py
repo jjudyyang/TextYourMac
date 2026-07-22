@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from app.tasks.notion.mcp import (
+    DEFAULT_NOTION_MAX_OUTPUT_TOKENS,
     DEFAULT_NOTION_MCP_SERVER_URL,
     DEFAULT_NOTION_MCP_TOKEN_URL,
     NotionMcpConfigError,
@@ -88,6 +89,7 @@ class NotionMcpTest(unittest.TestCase):
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer sk-test")
         payload = kwargs["json"]
         self.assertEqual(payload["model"], "gpt-test")
+        self.assertEqual(payload["max_output_tokens"], DEFAULT_NOTION_MAX_OUTPUT_TOKENS)
         self.assertFalse(payload["store"])
         self.assertIn("Ship the fuzzy task loop first.", payload["input"])
         self.assertIn("Configured user context", payload["input"])

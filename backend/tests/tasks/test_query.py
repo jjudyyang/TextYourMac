@@ -9,6 +9,7 @@ from app.tasks.calendar.service import CalendarUnsupportedQuery
 from app.tasks.calendar.session import clear_all_calendar_sessions
 from app.tasks.conversation.session import clear_all_conversation_histories
 from app.tasks.notion.client import NotionError
+from app.tasks.notion.mcp import NotionMcpApiError
 from app.tasks.routes import tasks_bp
 
 
@@ -348,6 +349,84 @@ class QueryRouteTest(unittest.TestCase):
         self.assertEqual(payload["data"]["via"], "notion_mcp")
         self.assertIn("https://notion.so/oscar-mcp", payload["answer"])
         mock_answer_notion_mcp_query.assert_called_once()
+
+    @patch("app.tasks.service.answer_notion_mcp_query")
+    @patch("app.tasks.service.notion_mcp_configured")
+    @patch("app.tasks.service.create_page_from_content")
+    @patch("app.tasks.service.create_text_response")
+    def test_notion_reference_request_uses_recent_conversation_context(
+        self,
+        mock_create_text_response,
+        mock_create_page,
+        mock_notion_mcp_configured,
+        mock_answer_notion_mcp_query,
+    ):
+        mock_create_text_response.side_effect = [
+            "pilot coffee, dineen coffee, and fika cafe.",
+            "Toronto Coffee Shops\n\n- Pilot Coffee\n- Dineen Coffee\n- Fika Cafe",
+        ]
+        mock_create_page.return_value = {
+            "title": "Toronto Coffee Shops",
+            "created_at": "2026-07-19T06:30:00",
+            "content_preview": "Toronto Coffee Shops",
+            "url": "https://notion.so/coffee-shops",
+            "fake": False,
+            "page_id": "page-id",
+        }
+
+        self.post_query(
+            {
+                "text": "what are the coffee places near me?",
+                "sender_id": "jessica",
+            }
+        )
+        response = self.post_query(
+            {
+                "text": "Make me a notion list of these coffee shops",
+                "sender_id": "jessica",
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["intent"], "create_notion_page")
+        prompt = mock_create_text_response.call_args_list[1].kwargs["user_text"]
+        self.assertIn("Recent conversation with this sender", prompt)
+        self.assertIn("pilot coffee, dineen coffee, and fika cafe", prompt)
+        self.assertIn("Current user request", prompt)
+        mock_answer_notion_mcp_query.assert_not_called()
+
+    @patch("app.tasks.service.answer_notion_mcp_query")
+    @patch("app.tasks.service.notion_mcp_configured")
+    @patch("app.tasks.service.create_page_from_content")
+    @patch("app.tasks.service.create_text_response")
+    def test_notion_page_failure_reports_direct_and_mcp_causes(
+        self,
+        mock_create_text_response,
+        mock_create_page,
+        mock_notion_mcp_configured,
+        mock_answer_notion_mcp_query,
+    ):
+        mock_create_text_response.return_value = "Coffee Shops\n\n- Pilot Coffee"
+        mock_create_page.side_effect = NotionError("NOTION_TOKEN is required")
+        mock_notion_mcp_configured.return_value = True
+        mock_answer_notion_mcp_query.side_effect = NotionMcpApiError(
+            "OpenAI Notion MCP request returned 401: invalid_api_key"
+        )
+
+        response = self.post_query(
+            {"text": "Make me a notion list of these coffee shops"}
+        )
+
+        self.assertEqual(response.status_code, 400)
+        payload = response.get_json()
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["intent"], "create_notion_page")
+        self.assertIn("direct Notion keys are missing", payload["answer"])
+        self.assertIn("OpenAI key for Notion MCP is invalid", payload["answer"])
+        self.assertIn("NOTION_TOKEN is required", payload["error"])
+        self.assertIn("invalid_api_key", payload["error"])
 
     @patch("app.tasks.service.answer_notion_mcp_query")
     @patch("app.tasks.service.create_page_from_content")

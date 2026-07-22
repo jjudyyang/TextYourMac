@@ -247,6 +247,35 @@ def open_chat_db() -> Optional[sqlite3.Connection]:
         return None
 
 
+def messages_db_health() -> dict[str, Any]:
+    if not CHAT_DB_PATH.exists():
+        return {
+            "path": str(CHAT_DB_PATH),
+            "exists": False,
+            "accessible": False,
+            "error": "Messages database not found",
+        }
+
+    try:
+        connection = sqlite3.connect(f"file:{CHAT_DB_PATH}?mode=ro", uri=True)
+        connection.execute("SELECT 1")
+        connection.close()
+    except sqlite3.Error as exc:
+        return {
+            "path": str(CHAT_DB_PATH),
+            "exists": True,
+            "accessible": False,
+            "error": str(exc),
+        }
+
+    return {
+        "path": str(CHAT_DB_PATH),
+        "exists": True,
+        "accessible": True,
+        "error": None,
+    }
+
+
 def _normalize_attachment_filename(raw_filename: Any) -> str | None:
     if not isinstance(raw_filename, str) or not raw_filename.strip():
         return None
@@ -618,7 +647,9 @@ def _normalize_attachments(raw: Optional[list]) -> Optional[list[str]]:
 
 @app.route("/health", methods=["GET"])
 def health() -> Any:
-    return jsonify({"status": "ok"}), 200
+    db = messages_db_health()
+    status = "ok" if db["accessible"] else "degraded"
+    return jsonify({"status": status, "messages_db": db}), 200
 
 
 @app.route("/api/send_imessage", methods=["POST"])

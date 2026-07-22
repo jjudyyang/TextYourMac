@@ -1,7 +1,11 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from app.tasks.notion.client import NotionConfigError, create_page_from_content
+from app.tasks.notion.client import (
+    NotionConfigError,
+    _content_blocks,
+    create_page_from_content,
+)
 
 
 class NotionClientTest(unittest.TestCase):
@@ -86,6 +90,87 @@ class NotionClientTest(unittest.TestCase):
     def test_create_page_from_content_requires_env(self):
         with self.assertRaises(NotionConfigError):
             create_page_from_content("Missing config should fail clearly.")
+
+    def test_content_blocks_use_native_notion_blocks(self):
+        blocks = _content_blocks(
+            "\n".join(
+                [
+                    "# Toronto Picnic Plan",
+                    "",
+                    "## Spots",
+                    "- High Park",
+                    "- Trinity Bellwoods",
+                    "- [x] Check next week's weather",
+                    "- [ ] Book a picnic window",
+                    "",
+                    "1. Pick the park",
+                    "2. Invite Jessica",
+                    "",
+                    "> bring a blanket",
+                    "---",
+                    "https://example.com/details",
+                    "",
+                    "```python",
+                    "print('picnic')",
+                    "```",
+                ]
+            )
+        )
+
+        block_types = [block["type"] for block in blocks]
+        self.assertEqual(block_types[0], "heading_1")
+        self.assertIn("heading_2", block_types)
+        self.assertIn("bulleted_list_item", block_types)
+        self.assertIn("to_do", block_types)
+        self.assertIn("numbered_list_item", block_types)
+        self.assertIn("quote", block_types)
+        self.assertIn("divider", block_types)
+        self.assertIn("bookmark", block_types)
+        self.assertIn("code", block_types)
+        self.assertEqual(
+            blocks[0]["heading_1"]["rich_text"][0]["text"]["content"],
+            "Toronto Picnic Plan",
+        )
+        todos = [block for block in blocks if block["type"] == "to_do"]
+        self.assertTrue(todos[0]["to_do"]["checked"])
+        self.assertFalse(todos[1]["to_do"]["checked"])
+        code = next(block for block in blocks if block["type"] == "code")
+        self.assertEqual(code["code"]["language"], "python")
+
+    def test_content_blocks_turn_markdown_links_into_rich_links(self):
+        blocks = _content_blocks(
+            "Read [Pilot Coffee](https://pilotcoffeeroasters.com/) before going."
+        )
+
+        rich_text = blocks[0]["paragraph"]["rich_text"]
+        linked = rich_text[1]
+        self.assertEqual(linked["text"]["content"], "Pilot Coffee")
+        self.assertEqual(
+            linked["text"]["link"],
+            {"url": "https://pilotcoffeeroasters.com/"},
+        )
+
+    def test_content_blocks_convert_markdown_table(self):
+        blocks = _content_blocks(
+            "\n".join(
+                [
+                    "| Place | Why |",
+                    "| --- | --- |",
+                    "| High Park | picnic tables |",
+                    "| Riverdale Park | skyline |",
+                ]
+            )
+        )
+
+        self.assertEqual(blocks[0]["type"], "table")
+        table = blocks[0]["table"]
+        self.assertTrue(table["has_column_header"])
+        self.assertEqual(table["table_width"], 2)
+        self.assertEqual(len(table["children"]), 3)
+        self.assertEqual(
+            table["children"][0]["table_row"]["cells"][0][0]["text"]["content"],
+            "Place",
+        )
 
 
 if __name__ == "__main__":
